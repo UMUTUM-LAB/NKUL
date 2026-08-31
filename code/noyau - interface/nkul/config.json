@@ -1,0 +1,79 @@
+{
+  "node": {
+    "identity_file": "identity.key",
+    "database": "nkul.db",
+    "salt_file": "keystore.salt",
+    "alias": null
+  },
+  "network": {
+    "dht_port": 8468,
+    "transport_port": 9468,
+    "transport_host": "0.0.0.0",
+    "broadcast_port": 37020,
+    "announce_interval": 30,
+    "keepalive_interval": 60,
+    "keepalive_failures": 3,
+    "ack_timeout": 10,
+    "enable_lan_discovery": true,
+    "enable_dht": true,
+    "enable_ipfs_discovery": true,
+    "bootstrap_nodes": [],
+    "stun_servers": [
+      [
+        "stun.l.google.com",
+        19302
+      ],
+      [
+        "stun1.l.google.com",
+        19302
+      ]
+    ],
+    "lan_visibility": "announce"
+  },
+  "anonymity": {
+    "enabled": false,
+    "hops": 3,
+    "require_authenticated_relays": true,
+    "relay_policy": "contacts",
+    "relay_quota_per_minute": 120,
+    "mix_enabled": true,
+    "mix_min_delay_ms": 40,
+    "mix_max_delay_ms": 400,
+    "mix_batch_size": 4,
+    "cover_traffic": false,
+    "cover_interval_s": 45
+  },
+  "tor": {
+    "enabled": false,
+    "mode": "socks5",
+    "socks_host": "127.0.0.1",
+    "socks_port": 9050,
+    "control_port": 9051,
+    "control_password": null,
+    "hidden_service_port": 8468
+  },
+  "ipfs": {
+    "enabled": true,
+    "api": "http://127.0.0.1:5001/api/v0/",
+    "offline_ttl_days": 7
+  },
+  "security": {
+    "pow_difficulty": 4,
+    "rate_limit_capacity": 50,
+    "rate_limit_refill": 0.83,
+    "replay_cache_ttl": 3600,
+    "replay_cache_max": 100000,
+    "max_clock_drift": 300,
+    "max_message_size": 1048576,
+    "session_rotation": 86400,
+    "ban_threshold": -10.0,
+    "autolock_s": 900
+  },
+  "ui": {
+    "mode": "console",
+    "prompt": "nkul> ",
+    "timestamps": true,
+    "color": true,
+    "history_size": 500
+  }
+}
