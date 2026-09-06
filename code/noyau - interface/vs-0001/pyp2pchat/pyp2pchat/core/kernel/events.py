@@ -1,0 +1,187 @@
+"""
+core/kernel/events.py — Bus d'événements et configuration.
+
+Le bus découple le noyau de la présentation : le noyau ne connaît pas
+l'interface, il publie des événements nommés auxquels celle-ci s'abonne. C'est ce
+qui permet à la console, à une interface graphique et à un client de test de
+coexister sur le même noyau.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any, Callable
+
+
+class EventBus:
+    """Publication/abonnement synchrone et asynchrone, tolérant aux erreurs."""
+
+    def __init__(self) -> None:
+        self._handlers: dict[str, list[Callable]] = {}
+
+    def subscribe(self, event: str, handler: Callable) -> None:
+        self._handlers.setdefault(event, []).append(handler)
+
+    def unsubscribe(self, event: str, handler: Callable) -> bool:
+        handlers = self._handlers.get(event, [])
+        if handler in handlers:
+            handlers.remove(handler)
+            return True
+        return False
+
+    def emit(self, event: str, **payload: Any) -> None:
+        """
+        Notifie les abonnés. L'échec d'un abonné n'affecte jamais les autres,
+        ni l'appelant : le noyau ne doit pas tomber parce qu'un afficheur échoue.
+        """
+        for handler in list(self._handlers.get(event, [])):
+            try:
+                result = handler(**payload)
+                if asyncio.iscoroutine(result):
+                    asyncio.create_task(result)
+            except Exception:
+                continue
+
+    def events(self) -> list[str]:
+        return sorted(self._handlers)
+
+
+DEFAULT_CONFIG: dict = {
+    "node": {
+        "identity_file": "identity.key",
+        "database": "p2pchat.db",
+        "salt_file": "keystore.salt",
+        "alias": None,
+    },
+    "network": {
+        "dht_port": 8468,
+        "transport_port": 9468,
+        "transport_host": "0.0.0.0",
+        "broadcast_port": 37020,
+        "announce_interval": 30,
+        "keepalive_interval": 60,
+        "keepalive_failures": 3,
+        "ack_timeout": 10,
+        "enable_lan_discovery": True,
+        "enable_dht": True,
+        "enable_ipfs_discovery": True,
+        "bootstrap_nodes": [],
+        "stun_servers": [["stun.l.google.com", 19302], ["stun1.l.google.com", 19302]],
+    },
+    "tor": {
+        "enabled": False,
+        "mode": "socks5",
+        "socks_host": "127.0.0.1",
+        "socks_port": 9050,
+        "control_port": 9051,
+        "control_password": None,
+        "hidden_service_port": 8468,
+    },
+    "ipfs": {
+        "enabled": True,
+        "api": "http://127.0.0.1:5001/api/v0/",
+        "pubsub_topic": "p2pchat/peers",
+        "offline_ttl_days": 7,
+    },
+    "security": {
+        "pow_difficulty": 4,
+        "rate_limit_capacity": 50,
+        "rate_limit_refill": 0.83,
+        "replay_cache_ttl": 3600,
+        "replay_cache_max": 100000,
+        "max_clock_drift": 300,
+        "max_message_size": 1048576,
+        "session_rotation": 86400,
+        "ban_threshold": -10.0,
+    },
+    "ui": {
+        "mode": "console",
+        "prompt": "pyp2pchat> ",
+        "timestamps": True,
+        "color": True,
+        "history_size": 500,
+    },
+}
+
+
+class ConfigManager:
+    """Configuration en couches : valeurs par défaut, fichier, puis surcharges."""
+
+    def __init__(self, data: dict | None = None, path: Path | None = None) -> None:
+        self._data = _deep_merge(DEFAULT_CONFIG, data or {})
+        self.path = Path(path) if path else None
+
+    @classmethod
+    def load(cls, path: Path | None) -> "ConfigManager":
+        """Charge un fichier de configuration, ou retourne les valeurs par défaut."""
+        if path is None:
+            return cls()
+        path = Path(path)
+        if not path.exists():
+            return cls(path=path)
+        try:
+            return cls(json.loads(path.read_text(encoding="utf-8")), path)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Configuration illisible ({path}) : {exc}") from exc
+
+    def get(self, dotted: str, default: Any = None) -> Any:
+        """Accès par chemin pointé, par exemple « network.dht_port »."""
+        node: Any = self._data
+        for part in dotted.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
+
+    def set(self, dotted: str, value: Any) -> None:
+        parts = dotted.split(".")
+        node = self._data
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value
+
+    def section(self, name: str) -> dict:
+        value = self._data.get(name, {})
+        return dict(value) if isinstance(value, dict) else {}
+
+    def as_dict(self) -> dict:
+        return json.loads(json.dumps(self._data))
+
+    def save(self) -> bool:
+        if self.path is None:
+            return False
+        self.path.write_text(json.dumps(self._data, indent=2, ensure_ascii=False), encoding="utf-8")
+        return True
+
+    def validate(self) -> list[str]:
+        """Contrôle de cohérence. Retourne la liste des anomalies détectées."""
+        errors: list[str] = []
+        dht = self.get("network.dht_port")
+        transport = self.get("network.transport_port")
+        for label, port in (("network.dht_port", dht), ("network.transport_port", transport),
+                            ("network.broadcast_port", self.get("network.broadcast_port"))):
+            if not isinstance(port, int) or not (1 <= port <= 65535):
+                errors.append(f"{label} : port invalide ({port!r})")
+        if dht == transport:
+            errors.append("network.dht_port et network.transport_port doivent différer")
+        difficulty = self.get("security.pow_difficulty")
+        if not isinstance(difficulty, int) or not (0 <= difficulty <= 8):
+            errors.append("security.pow_difficulty doit être un entier de 0 à 8")
+        if self.get("tor.mode") not in ("socks5", "hidden_service"):
+            errors.append("tor.mode doit valoir « socks5 » ou « hidden_service »")
+        if not isinstance(self.get("security.max_message_size"), int):
+            errors.append("security.max_message_size doit être un entier")
+        return errors
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Fusionne récursivement une surcharge dans une base, sans la modifier."""
+    result = json.loads(json.dumps(base))
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
