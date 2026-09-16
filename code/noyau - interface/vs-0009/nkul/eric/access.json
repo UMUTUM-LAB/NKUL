@@ -1,9 +1,0 @@
-{
-  "salt": "3HKfI/M+qVcRZTUQkY5CmQ==",
-  "verifier": "KhpYZ/0IZ8Am06EuxyziCfAl0J68oT57rFNVpT932D8=",
-  "totp": null,
-  "autolock": 900,
-  "failures": 0,
-  "locked_until": 0.0,
-  "wipe_after": 0
-}
