@@ -1,0 +1,238 @@
+NKUL
+
+Licence et conditions d’utilisation
+
+Le tambour qui parle
+
+Version 1.0
+
+Concepteur : Metsiem Éric Gabriel
+
+Douala, Cameroun
+
+Préambule
+
+NKUL naît d'une conviction : la conversation privée est un droit, non un
+privilège. Les outils de communication les plus répandus ont fait de la
+surveillance une habitude — un intermédiaire qui voit qui parle à qui,
+quand, et à quel sujet. NKUL rend aux personnes la maîtrise de leurs
+échanges : sans serveur, sans identité imposée, sans trace conservée —
+tout en leur permettant de rester connectées les unes aux autres.
+
+Cette liberté a une contrepartie, et le présent document l'énonce sans
+détour : un outil qui n'obéit à personne ne décharge personne de ses
+actes. NKUL est un instrument neutre. Ce que chacun en fait relève de
+chacun. Le Concepteur met à disposition un moyen de communiquer
+librement ; il ne dirige, n'observe et ne cautionne aucun des usages qui
+en sont faits.
+
++-----------------------------------------------------------------------+
+| Nature de ce document                                                 |
+|                                                                       |
+| Le présent document définit à la fois les libertés accordées sur le   |
+| logiciel NKUL et les conditions de son utilisation, au premier rang   |
+| desquelles la responsabilité de l'Utilisateur.                        |
+|                                                                       |
+| Il ne constitue pas un avis juridique. Le Concepteur recommande à     |
+| toute personne qui distribue ou déploie NKUL de le faire relire par   |
+| un conseil juridique compétent dans sa juridiction.                   |
++-----------------------------------------------------------------------+
+
+Article 1. Objet
+
+La présente licence régit l'utilisation, l'étude, la modification et la
+distribution de NKUL (ci-après « le Logiciel »), messagerie pair-à-pair
+chiffrée de bout en bout conçue par Metsiem Éric Gabriel (ci-après « le
+Concepteur »). Toute personne qui installe, exécute, copie, modifie ou
+distribue le Logiciel (ci-après « l'Utilisateur ») est réputée avoir
+pris connaissance de la présente licence et l'avoir acceptée dans son
+intégralité.
+
+Article 2. Philosophie et objectif
+
+1. Le Logiciel a pour objectif de rendre aux personnes la liberté de
+communiquer à l'abri de toute surveillance, tout en leur permettant de
+rester connectées, y compris sur un réseau local coupé de l'Internet.
+
+2. Cette liberté s'entend comme la maîtrise, par chacun, de ses propres
+communications : le choix de ses correspondants, la confidentialité de
+ses échanges, et l'absence de tout tiers imposé entre les
+interlocuteurs.
+
+3. Le Concepteur n'exploite aucun service, ne détient aucune donnée des
+Utilisateurs, et n'a aucun moyen technique d'accéder aux communications
+échangées au moyen du Logiciel.
+
+Article 3. Définitions
+
+1. Le Logiciel : NKUL, son code source, ses fichiers exécutables, sa
+documentation et ses ressources associées.
+
+2. Le Concepteur : Metsiem Éric Gabriel, auteur et titulaire des droits
+moraux sur le Logiciel.
+
+3. L'Utilisateur : toute personne physique ou morale qui installe,
+exécute, copie, étudie, modifie ou distribue le Logiciel.
+
+4. Œuvre dérivée : toute version modifiée du Logiciel, ou tout logiciel
+incorporant tout ou partie de son code source.
+
+Article 4. Libertés accordées
+
+Conformément à sa philosophie, le Logiciel est mis à disposition sous un
+régime de libertés étendues. Le Concepteur accorde à l'Utilisateur, à
+titre gratuit et non exclusif, les libertés suivantes :
+
+1. Liberté d'utiliser le Logiciel, à toute fin licite, sans limitation
+de durée, de lieu ni de nombre.
+
+2. Liberté d'étudier le fonctionnement du Logiciel et d'accéder à son
+code source.
+
+3. Liberté de modifier le Logiciel et de l'adapter à ses besoins.
+
+4. Liberté de partager le Logiciel, dans sa version d'origine ou
+modifiée, avec quiconque.
+
+Article 5. Conditions des libertés accordées
+
+Les libertés de l'article 4 sont accordées sous réserve du respect des
+conditions suivantes :
+
+1. L'Utilisateur conserve la mention de paternité du Concepteur dans
+toute copie ou œuvre dérivée du Logiciel.
+
+2. L'Utilisateur joint la présente licence à toute copie ou œuvre
+dérivée qu'il distribue.
+
+3. Toute œuvre dérivée distribuée est placée sous les mêmes libertés et
+les mêmes conditions que la présente licence, afin que la liberté
+bénéficie également à ceux qui recevront cette œuvre.
+
+4. L'Utilisateur ne supprime ni n'altère aucune mention de licence, de
+droit d'auteur ou d'avertissement de sécurité présente dans le Logiciel.
+
+Article 6. Engagements de l’Utilisateur
+
+1. L'Utilisateur s'engage à respecter les lois et règlements en vigueur
+dans sa juridiction, y compris ceux relatifs à la cryptographie, aux
+télécommunications, à l'anonymat et à la protection des données.
+
+2. L'Utilisateur reconnaît que la mise en œuvre d'outils de chiffrement
+ou d'anonymat peut être réglementée, restreinte ou soumise à
+autorisation dans certains pays, et qu'il lui appartient de vérifier la
+licéité de son usage avant tout emploi du Logiciel.
+
+3. L'Utilisateur s'engage à ne pas se servir du Logiciel pour porter
+atteinte aux droits d'autrui.
+
+Article 7. Responsabilité exclusive de l’Utilisateur
+
++-----------------------------------------------------------------------+
+| Clause essentielle                                                    |
+|                                                                       |
+| Le Concepteur fournit un instrument neutre de communication. Il ne    |
+| contrôle, n'observe et n'oriente aucun des usages qui en sont faits,  |
+| et n'en a d'ailleurs aucun moyen technique.                           |
++-----------------------------------------------------------------------+
+
+1. L'Utilisateur est seul et pleinement responsable de l'usage qu'il
+fait du Logiciel, ainsi que du contenu des communications qu'il échange
+par son intermédiaire.
+
+2. Toute utilisation du Logiciel à des fins illégales, frauduleuses ou
+portant atteinte aux droits de tiers n'engage que l'Utilisateur qui en
+est l'auteur, à l'exclusion du Concepteur. Le Concepteur ne saurait être
+tenu pour responsable, à quelque titre que ce soit, des actes commis par
+les Utilisateurs au moyen du Logiciel.
+
+3. De la même manière qu'un fabricant d'enveloppes ou un opérateur de
+courrier n'est pas responsable de ce qu'écrivent ceux qui les emploient,
+le Concepteur d'un moyen de communication n'est pas responsable des
+messages qui y transitent, dont il n'a et ne peut avoir aucune
+connaissance.
+
+4. L'Utilisateur garantit le Concepteur contre toute réclamation, action
+ou condamnation qui résulterait de son propre usage du Logiciel.
+
+Article 8. Absence de garantie
+
+1. Le Logiciel est fourni « en l'état », sans garantie d'aucune sorte,
+expresse ou implicite, notamment de qualité marchande, d'adéquation à un
+usage particulier, ou d'absence de défaut.
+
+2. Le Concepteur ne garantit pas que le Logiciel fonctionnera sans
+interruption ni erreur, ni qu'il résistera à toute forme d'attaque.
+
+3. À la date de la présente version, le Logiciel n'a pas fait l'objet
+d'un audit de sécurité externe et indépendant. L'Utilisateur en est
+informé et en tient compte dans l'appréciation du niveau de protection
+qu'il en attend, en particulier pour tout usage sensible.
+
+Article 9. Limitation de responsabilité
+
+1. Dans les limites permises par la loi applicable, le Concepteur ne
+saurait être tenu pour responsable de tout dommage direct ou indirect
+résultant de l'utilisation ou de l'impossibilité d'utiliser le Logiciel,
+notamment la perte de données, l'interception de communications, ou
+toute atteinte à la confidentialité.
+
+2. L'Utilisateur reconnaît qu'aucune technique de protection n'est
+infaillible et qu'il emploie le Logiciel à ses propres risques.
+
+Article 10. Vie privée et absence de porte dérobée
+
+1. Le Logiciel ne collecte aucune donnée personnelle, n'envoie aucune
+information à un tiers, et ne dépend d'aucun serveur exploité par le
+Concepteur.
+
+2. Le Concepteur déclare que le Logiciel ne comporte aucune porte
+dérobée : il n'existe aucun moyen, pour le Concepteur, de déchiffrer les
+communications des Utilisateurs, de les identifier, ni d'accéder à leurs
+données.
+
+3. Il résulte de ce qui précède que le Concepteur est dans l'incapacité
+matérielle de surveiller, de modérer ou de communiquer à quiconque le
+contenu des échanges — et qu'il ne peut, pour cette raison même, en
+répondre.
+
+Article 11. Propriété intellectuelle
+
+1. Le Concepteur demeure titulaire des droits moraux sur le Logiciel. La
+présente licence n'emporte aucune cession de ces droits.
+
+2. Le nom « NKUL », l'emblème et la devise « le tambour qui parle » sont
+attachés à l'œuvre du Concepteur ; ils ne peuvent être employés pour
+désigner une œuvre dérivée d'une manière qui prêterait à confusion sur
+son origine.
+
+Article 12. Durée et cessation
+
+1. Les libertés accordées par la présente licence sont consenties pour
+la durée légale de protection du Logiciel.
+
+2. Le non-respect de l'une des conditions des articles 5 et 6 met fin de
+plein droit aux libertés accordées à l'Utilisateur concerné, sans
+préjudice des actions que le Concepteur ou des tiers pourraient engager.
+
+Article 13. Droit applicable
+
+1. La présente licence est régie par le droit en vigueur en République
+du Cameroun.
+
+2. L'Utilisateur qui emploie le Logiciel depuis une autre juridiction
+demeure soumis aux lois qui lui sont applicables, dont il lui appartient
+de vérifier le respect.
+
+Article 14. Acceptation
+
+L'installation, l'exécution, la copie, la modification ou la
+distribution du Logiciel vaut acceptation pleine et entière de la
+présente licence. L'Utilisateur qui n'en accepte pas les termes doit
+s'abstenir d'employer le Logiciel.
+
+Fait à Douala, au Cameroun.
+
+Metsiem Éric Gabriel, concepteur de NKUL.
+
+NKUL — Le tambour qui parle

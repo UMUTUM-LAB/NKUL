@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <title>NKUL — le tambour qui parle</title>
+  <desc>Tambour à fente des Beti et des Ekang, au Cameroun.</desc>
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1C6A78"/>
+      <stop offset="1" stop-color="#14535E"/>
+    </linearGradient>
+    <linearGradient id="bois" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E8D5B7"/>
+      <stop offset="0.6" stop-color="#C9A87C"/>
+      <stop offset="1" stop-color="#9A7B52"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="100" height="100" rx="22" ry="22" fill="url(#fond)"/>
+
+  <path d="M 78.83 68.02 A 34 34 0 0 0 78.83 31.98" fill="none" stroke="#7FC4CE" stroke-width="3.4" stroke-linecap="round" opacity="0.75"/>
+  <path d="M 21.17 31.98 A 34 34 0 0 0 21.17 68.02" fill="none" stroke="#7FC4CE" stroke-width="3.4" stroke-linecap="round" opacity="0.75"/>
+  <path d="M 86.47 72.79 A 43 43 0 0 0 86.47 27.21" fill="none" stroke="#7FC4CE" stroke-width="3.4" stroke-linecap="round" opacity="0.47"/>
+  <path d="M 13.53 27.21 A 43 43 0 0 0 13.53 72.79" fill="none" stroke="#7FC4CE" stroke-width="3.4" stroke-linecap="round" opacity="0.47"/>
+
+  <rect x="22" y="33" width="56" height="34" rx="15" ry="15" fill="url(#bois)"/>
+  <rect x="31" y="46" width="38" height="8" rx="4" ry="4" fill="#3A2A18"/>
+  <rect x="31" y="41" width="38" height="4" rx="2" ry="2" fill="#E8D5B7"/>
+  <rect x="31" y="55" width="38" height="4" rx="2" ry="2" fill="#9A7B52"/>
+</svg>
