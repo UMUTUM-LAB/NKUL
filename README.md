@@ -24,7 +24,9 @@ décompresser **entier** (clic droit › Extraire tout), lancer `NKUL\NKUL.exe`.
 Le mode d'emploi en PDF est dans le dossier et sur la même page.
 
 L'exécutable est fabriqué automatiquement à partir du code de ce dépôt
-(`.github/workflows/exe-windows.yml`) à chaque étiquette de version `v…`.
+(`.github/workflows/exe-windows.yml`) dès qu'une nouvelle version de
+`code/nkul` arrive sur `main` ; l'étiquette `v<version>` et la page de
+téléchargement sont créées en même temps.
 Il n'est pas signé : Windows peut afficher « Windows a protégé votre
 ordinateur » — « Informations complémentaires » › « Exécuter quand même ».
 
@@ -86,13 +88,14 @@ Documents de la version courante :
 
 1. Remplacer le contenu de `code/nkul/` par la nouvelle version, ajouter son
    archive dans `code/noyau - interface/` et ses documents dans `analyse/docx/`.
-2. Étiqueter et pousser :
+2. Pousser sur `main` :
 
    ```bash
-   git tag v17.17.4 && git push origin main v17.17.4
+   git add -A && git commit -m "NKUL 17.17.4" && git push origin main
    ```
 
-3. L'exécutable apparaît une vingtaine de minutes plus tard dans
+3. L'étiquette `v17.17.4` (lue dans `code/nkul/nkul/__init__.py`) est créée
+   d'elle-même, et l'exécutable apparaît une vingtaine de minutes plus tard dans
    [Releases](https://github.com/UMUTUM-LAB/NKUL/releases), avec le mode d'emploi.
 
 ---

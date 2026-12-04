@@ -1,7 +1,8 @@
 # Fabrique l'exécutable Windows de NKUL et le publie dans une « Release ».
 #
-#   Déclenchement : pousser une étiquette de version (git tag v17.17.3 && git push origin v17.17.3),
-#   ou lancer le flux à la main depuis l'onglet « Actions ».
+#   Déclenchement : chaque envoi sur main qui modifie code/nkul (une nouvelle version), une
+#   étiquette v…, ou à la main depuis l'onglet « Actions ». L'étiquette v<version> et la
+#   Release sont créées ici, d'après nkul/__init__.py.
 #
 # Le code construit est celui de code/nkul (la version courante). La recette est celle
 # du projet : empaquetage/nkul.spec (DLL du son, du code-barres, des PDF, dictionnaires).
@@ -9,6 +10,8 @@ name: Exécutable Windows
 
 on:
   push:
+    branches: [main]
+    paths: ["code/nkul/**", ".github/workflows/exe-windows.yml"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -72,9 +75,11 @@ jobs:
           path: code/nkul/dist/NKUL_v*_Windows.zip
 
       - name: Publication
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
           name: NKUL ${{ steps.version.outputs.version }}
           body: |
             **NKUL ${{ steps.version.outputs.version }} pour Windows 10 et 11.**
