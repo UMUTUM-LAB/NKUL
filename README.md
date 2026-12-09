@@ -78,7 +78,7 @@ Documents de la version courante :
 
 * [Mode d'emploi 17.17.3](analyse/docx/mode_emploi/17.17.3/NKUL_Mode_Emploi.pdf)
 * [Rapport de tests 17.17.3](analyse/docx/rapport/17.17.3/NKUL_Rapport_Tests.pdf) · [Rapport de test d'intrusion 17.17.3](analyse/docx/rapport/17.17.3/NKUL_Rapport_Pentest.pdf)
-* [Guide des relais LoRa solaires 1.2](analyse/docx/guide_relais/1.2/NKUL_Guide_Relais_Solaires.pdf)
+* [Guide des relais LoRa solaires 2.0](analyse/docx/guide_relais/2.0/NKUL_Guide_Relais_Solaires.pdf)
 * [Dossier de conception 17.17.3](analyse/docx/dossier_conception/003/NKUL_Dossier_Conception_UML.pdf)
 * [Présentation 17.17.3](analyse/docx/présantation/003/NKUL_Presentation.pdf)
 

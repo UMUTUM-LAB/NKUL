@@ -95,4 +95,4 @@ jobs:
           files: |
             code/nkul/dist/NKUL_v*_Windows.zip
             analyse/docx/mode_emploi/${{ steps.version.outputs.version }}/NKUL_Mode_Emploi.pdf
-            analyse/docx/guide_relais/1.2/NKUL_Guide_Relais_Solaires.pdf
+            analyse/docx/guide_relais/2.0/NKUL_Guide_Relais_Solaires.pdf
