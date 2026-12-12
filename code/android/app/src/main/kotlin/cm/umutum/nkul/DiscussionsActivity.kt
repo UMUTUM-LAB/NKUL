@@ -31,7 +31,19 @@ class DiscussionsActivity : EcranNkul() {
     private val adaptateur = Adaptateur()
 
     override fun construire() {
-        title = "NKUL"
+        title = "NKUL"   // reste le nom lu par les lecteurs d'écran
+        // Dans la barre, le logo (le tambour) remplace le nom de l'application.
+        actionBar?.apply {
+            setDisplayShowTitleEnabled(false)
+            setDisplayShowCustomEnabled(true)
+            customView = android.widget.ImageView(this@DiscussionsActivity).apply {
+                setImageResource(R.drawable.logo_barre)
+                adjustViewBounds = true
+                contentDescription = "NKUL"
+                layoutParams = android.app.ActionBar.LayoutParams(WRAP, dp(34),
+                    Gravity.START or Gravity.CENTER_VERTICAL)
+            }
+        }
         val racine = colonne()
         racine.setBackgroundColor(couleur(R.color.panneau))
 
