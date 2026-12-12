@@ -1,0 +1,169 @@
+// NKUL pour Android — © Metsiem Éric Gabriel
+package cm.umutum.nkul
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.inputmethod.EditorInfo
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.chaquo.python.Python
+import java.io.File
+
+/**
+ * Accueil : création de l'identité au premier lancement, puis déverrouillage
+ * par la phrase secrète. Le nœud démarre ici ; le reste de l'application
+ * suppose qu'il est ouvert.
+ */
+class MainActivity : Activity() {
+    private lateinit var racine: LinearLayout
+    private lateinit var attente: LinearLayout
+    private lateinit var message: TextView
+
+    override fun onCreate(etat: Bundle?) {
+        super.onCreate(etat)
+        Noyau.demarrer(this)
+        NkulService.creerCanaux(this)
+
+        if (intent.getBooleanExtra("autotest", false) && estVersionEssai()) {
+            lancerEpreuve()
+            return
+        }
+        if (Noyau.ouvert) {
+            entrer()
+            return
+        }
+        construire()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        intent = i
+        if (Noyau.ouvert) entrer()
+    }
+
+    private fun estVersionEssai() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private fun construire() {
+        racine = colonne(16, 24)
+        racine.setBackgroundColor(couleur(R.color.panneau))
+
+        val entete = colonne(4).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        entete.addView(ImageView(this).apply { setImageResource(R.mipmap.ic_launcher) },
+            LinearLayout.LayoutParams(dp(84), dp(84)))
+        entete.addView(texte("NKUL", 30f, R.color.petrole, gras = true).apply { gravity = Gravity.CENTER })
+        entete.addView(sousTitre("Messagerie pair-à-pair, chiffrée de bout en bout.\nAucun serveur, aucun numéro de téléphone.")
+            .apply { gravity = Gravity.CENTER })
+        racine.ajouter(entete)
+
+        message = texte("", 14f, R.color.danger)
+        message.visibility = TextView.GONE
+
+        val existe = Noyau.appel("etat", Noyau.dossier).optBoolean("initialise")
+        if (existe) construireDeverrouillage() else construireCreation()
+
+        racine.ajouter(message)
+        attente = ligne(12).apply {
+            gravity = Gravity.CENTER
+            addView(ProgressBar(this@MainActivity))
+            addView(sousTitre("Ouverture du nœud… La phrase secrète est vérifiée, cela peut prendre quelques secondes."),
+                LinearLayout.LayoutParams(0, WRAP, 1f))
+            visibility = LinearLayout.GONE
+        }
+        racine.ajouter(attente)
+        racine.ajouter(sousTitre("Auteur : Metsiem Éric Gabriel").apply { gravity = Gravity.CENTER })
+        setContentView(defilant(racine))
+    }
+
+    private fun construireDeverrouillage() {
+        val phrase = champ("Phrase secrète", secret = true)
+        phrase.imeOptions = EditorInfo.IME_ACTION_DONE
+        val valider = { ouvrir(phrase.text.toString(), "") }
+        phrase.setOnEditorActionListener { _, _, _ -> valider(); true }
+        racine.ajouter(encadre(
+            titre("Déverrouiller"),
+            sousTitre("Votre clé est chiffrée sur ce téléphone par votre phrase secrète."),
+            phrase,
+            bouton("Ouvrir NKUL") { valider() }
+        ))
+    }
+
+    private fun construireCreation() {
+        val nom = champ("Votre nom, tel que vos correspondants le verront")
+        val phrase = champ("Phrase secrète (au moins 12 caractères)", secret = true)
+        val confirmation = champ("La même phrase, une seconde fois", secret = true)
+        racine.ajouter(encadre(
+            titre("Créer votre identité"),
+            sousTitre("Une paire de clés est créée sur ce téléphone. Votre identifiant en découle : " +
+                "personne ne vous l'attribue, personne ne peut vous le retirer."),
+            nom, phrase, confirmation,
+            sousTitre("La phrase secrète chiffre votre clé. Elle n'est envoyée nulle part : " +
+                "si vous la perdez, personne ne pourra la retrouver. Choisissez quelques mots que vous seul connaissez."),
+            bouton("Créer mon identité") {
+                val p = phrase.text.toString()
+                when {
+                    nom.text.isBlank() -> montrer("Indiquez un nom.")
+                    p.length < 12 -> montrer("La phrase secrète doit compter au moins 12 caractères.")
+                    p != confirmation.text.toString() -> montrer("Les deux phrases ne sont pas identiques.")
+                    else -> ouvrir(p, nom.text.toString().trim())
+                }
+            }
+        ))
+    }
+
+    private fun montrer(t: String) {
+        message.text = t
+        message.visibility = TextView.VISIBLE
+    }
+
+    private fun ouvrir(phrase: String, nom: String) {
+        if (phrase.isEmpty()) { montrer("Saisissez votre phrase secrète."); return }
+        message.visibility = TextView.GONE
+        attente.visibility = LinearLayout.VISIBLE
+        Noyau.async("ouvrir", Noyau.dossier, phrase, nom, 8468) { r ->
+            attente.visibility = LinearLayout.GONE
+            if (r.ok()) {
+                Noyau.noterOuvert(true)
+                NkulService.demarrer(this)
+                entrer()
+            } else montrer(r.erreur())
+        }
+    }
+
+    private fun entrer() {
+        val i = Intent(this, DiscussionsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        startActivity(i)
+        intent.getStringExtra("peer_id")?.let {
+            startActivity(Intent(this, ConversationActivity::class.java).putExtra("peer_id", it))
+        }
+        finish()
+    }
+
+    /** Version d'essai : l'émulateur de GitHub lance l'épreuve automatique du noyau. */
+    private fun lancerEpreuve() {
+        val sortie = texte("Épreuve automatique du noyau NKUL…\n", 13f, mono = true)
+        setContentView(defilant(colonne(marge = 16).ajouter(sortie)))
+        Noyau.fond {
+            val dossier = File(cacheDir, "autotest").absolutePath
+            val r = try {
+                Python.getInstance().getModule("nkul_android.autotest").callAttr("lancer", dossier, 18950).toString()
+            } catch (e: Throwable) {
+                println("AUTOTEST exception = ${e.message}")
+                println("AUTOTEST fin = terminé")
+                "Erreur : ${e.message}"
+            }
+            Noyau.ecran { sortie.append(r) }
+        }
+    }
+}

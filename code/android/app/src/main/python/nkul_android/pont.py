@@ -1,0 +1,695 @@
+"""
+pont.py — Passerelle entre le noyau NKUL et l'interface Android.
+
+L'interface Kotlin appelle ces fonctions par Chaquopy. Toutes sont synchrones,
+rapides, et rendent du JSON (une chaîne) : l'interface n'a jamais à manipuler
+d'objet Python. Le noyau, lui, tourne dans sa propre boucle asyncio, sur un fil
+dédié, exactement comme sous Windows et Linux : même code, même protocole,
+mêmes garanties.
+
+Les événements du noyau (message reçu, accusé, correspondant authentifié…)
+sont recopiés dans une file numérotée que l'interface relève par
+``evenements(depuis)``. Aucun rappel de Python vers Kotlin : c'est plus simple
+et ne peut pas bloquer l'interface.
+
+Auteur : Metsiem Éric Gabriel
+"""
+from __future__ import annotations
+
+import asyncio
+import collections
+import json
+import shlex
+import threading
+import time
+import traceback
+from pathlib import Path
+
+VERSION_PONT = "1.0"
+DELAI_S = 30.0
+
+_etat = {
+    "boucle": None, "fil": None, "noyau": None, "dossier": None,
+    "registre": None, "console": None, "rapport": None,
+}
+_evenements: collections.deque = collections.deque(maxlen=500)
+_seq = [0]
+_verrou = threading.Lock()
+
+
+# ------------------------------------------------------------------ outils
+def _json(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False, default=str)
+
+
+def _ok(**donnees) -> str:
+    return _json({"ok": True, **donnees})
+
+
+def _err(message: str, **donnees) -> str:
+    return _json({"ok": False, "erreur": message, **donnees})
+
+
+def _noyau():
+    k = _etat["noyau"]
+    if k is None:
+        raise RuntimeError("Le nœud n'est pas ouvert.")
+    return k
+
+
+def _executer(coro, delai: float = DELAI_S):
+    """Exécute une coroutine dans la boucle du noyau et attend son résultat."""
+    boucle = _etat["boucle"]
+    if boucle is None:
+        raise RuntimeError("Le nœud n'est pas ouvert.")
+    return asyncio.run_coroutine_threadsafe(coro, boucle).result(delai)
+
+
+def _dans_boucle(fonction, *args, **kwargs):
+    """Exécute une fonction ordinaire dans le fil du noyau (accès sûr à son état)."""
+    async def _f():
+        return fonction(*args, **kwargs)
+    return _executer(_f())
+
+
+def _protege(fonction):
+    """Toute exception devient une réponse d'erreur lisible : l'interface ne plante pas."""
+    def enveloppe(*args, **kwargs):
+        try:
+            return fonction(*args, **kwargs)
+        except Exception as e:  # noqa: BLE001
+            _noter("erreur", fonction=fonction.__name__, detail=str(e),
+                   trace=traceback.format_exc(limit=4))
+            return _err(str(e) or e.__class__.__name__)
+    enveloppe.__name__ = fonction.__name__
+    enveloppe.__doc__ = fonction.__doc__
+    return enveloppe
+
+
+def _noter(nature: str, **donnees) -> None:
+    with _verrou:
+        _seq[0] += 1
+        _evenements.append({"seq": _seq[0], "t": int(time.time()), "type": nature, **donnees})
+
+
+def _resume(valeur):
+    """Rend un argument d'événement transportable en JSON."""
+    if hasattr(valeur, "peer_id") and hasattr(valeur, "label"):
+        return {"peer_id": valeur.peer_id, "nom": valeur.label}
+    if hasattr(valeur, "group_id"):
+        return {"group_id": valeur.group_id, "nom": getattr(valeur, "name", "")}
+    if hasattr(valeur, "message_id"):
+        return {"message_id": valeur.message_id}
+    if hasattr(valeur, "transfer_id"):
+        return {"transfer_id": valeur.transfer_id}
+    if isinstance(valeur, (str, int, float, bool)) or valeur is None:
+        return valeur
+    if isinstance(valeur, (list, tuple)):
+        return [_resume(v) for v in valeur][:20]
+    if isinstance(valeur, dict):
+        return {str(k): _resume(v) for k, v in list(valeur.items())[:20]}
+    return str(valeur)[:200]
+
+
+EVENEMENTS_SUIVIS = (
+    "message.received", "message.delivered", "message.lu", "messages.expires",
+    "group.message", "group.invited", "group.invite_delivered",
+    "peer.discovered", "peer.authenticated", "peer.auth_failed", "peer.etat", "peer.efface",
+    "conversation.ephemere", "transfer.offered", "transfer.accepted", "transfer.progress",
+    "transfer.finished", "transfer.rejected", "relais.etat", "config.modifiee",
+    "identite.dupliquee", "security.rejected", "call.incoming",
+)
+
+
+def _abonner(noyau) -> None:
+    for nom in EVENEMENTS_SUIVIS:
+        def gestionnaire(*args, _nom=nom, **kwargs):
+            donnees = {k: _resume(v) for k, v in kwargs.items()}
+            if args:
+                donnees["args"] = [_resume(a) for a in args]
+            if _nom == "message.received":
+                # aperçu pour la notification : jamais plus de 80 caractères
+                pair = kwargs.get("peer") or (args[0] if args else None)
+                texte = kwargs.get("text") or (args[1] if len(args) > 1 else "")
+                donnees = {"peer_id": getattr(pair, "peer_id", ""), "nom": getattr(pair, "label", ""),
+                           "apercu": str(texte)[:80]}
+            _noter(_nom, **donnees)
+        noyau.bus.subscribe(nom, gestionnaire)
+
+
+# ------------------------------------------------------------------ cycle de vie
+def _config(dossier: Path, alias: str, port: int):
+    from nkul.core.kernel import ConfigManager
+    chemin = dossier / "config.json"
+    config = ConfigManager.load(chemin if chemin.exists() else None)
+    if alias and not config.get("node.alias", ""):
+        config.set("node.alias", alias)
+    if port:
+        config.set("network.dht_port", port)
+        config.set("network.transport_port", port + 1000)
+    # Sur téléphone : pas d'IPFS ni de radio par défaut ; l'interface reste sobre.
+    config.set("ipfs.enabled", False)
+    config.set("network.enable_ipfs_discovery", False)
+    config.set("ui.color", False)
+    return config
+
+
+@_protege
+def etat(dossier: str) -> str:
+    """L'identité existe-t-elle déjà ? Le nœud est-il ouvert ?"""
+    d = Path(dossier)
+    return _ok(initialise=(d / "identity.key").exists(), ouvert=_etat["noyau"] is not None,
+               version_pont=VERSION_PONT)
+
+
+@_protege
+def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
+    """Démarre le nœud (crée l'identité au premier appel). Rend l'identité."""
+    if _etat["noyau"] is not None:
+        return moi()
+    d = Path(dossier)
+    d.mkdir(parents=True, exist_ok=True)
+    pret = threading.Event()
+    resultat: dict = {}
+
+    def fil():
+        boucle = asyncio.new_event_loop()
+        asyncio.set_event_loop(boucle)
+        _etat["boucle"] = boucle
+        try:
+            from nkul.core.kernel import Kernel
+            noyau = Kernel(_config(d, alias, port), d)
+            rapport = boucle.run_until_complete(noyau.boot(phrase))
+            boucle.run_until_complete(noyau.start_background())
+            _etat["noyau"], _etat["rapport"], _etat["dossier"] = noyau, rapport, d
+            _abonner(noyau)
+            resultat["ok"] = True
+        except Exception as e:  # noqa: BLE001
+            resultat["erreur"] = _message_ouverture(e)
+            if "noyau" in locals():
+                try:
+                    boucle.run_until_complete(noyau.shutdown())
+                except Exception:  # noqa: BLE001
+                    pass
+            _etat["boucle"] = None
+            pret.set()
+            boucle.close()
+            return
+        pret.set()
+        boucle.run_forever()
+
+    t = threading.Thread(target=fil, name="nkul-noyau", daemon=True)
+    _etat["fil"] = t
+    t.start()
+    if not pret.wait(120):
+        return _err("Le nœud ne répond pas (délai dépassé).")
+    if not resultat.get("ok"):
+        return _err(resultat.get("erreur", "Échec de l'ouverture."))
+    _noter("noeud.ouvert")
+    return moi()
+
+
+def _message_ouverture(e: Exception) -> str:
+    texte = str(e)
+    if "phrase" in texte.lower() or "passphrase" in texte.lower() or "déchiffr" in texte.lower() \
+            or e.__class__.__name__ in ("CryptoError", "KeystoreError", "InvalidTag"):
+        return "Phrase secrète incorrecte."
+    return texte or e.__class__.__name__
+
+
+@_protege
+def fermer() -> str:
+    """Arrête proprement le nœud."""
+    noyau, boucle = _etat["noyau"], _etat["boucle"]
+    if noyau is None:
+        return _ok()
+    try:
+        _executer(noyau.shutdown(), 20)
+    finally:
+        boucle.call_soon_threadsafe(boucle.stop)
+        for cle in ("noyau", "boucle", "fil", "rapport", "registre", "console"):
+            _etat[cle] = None
+    return _ok()
+
+
+@_protege
+def verrouiller() -> str:
+    _dans_boucle(_noyau().lock)
+    return _ok()
+
+
+@_protege
+def deverrouiller(phrase: str, code: str = "") -> str:
+    k = _noyau()
+    _dans_boucle(k.unlock, phrase, code or None)
+    return _ok()
+
+
+@_protege
+def evenements(depuis: int = 0) -> str:
+    """Événements numérotés après ``depuis`` (l'interface garde le dernier vu)."""
+    with _verrou:
+        liste = [e for e in _evenements if e["seq"] > depuis]
+        dernier = _seq[0]
+    return _ok(evenements=liste, dernier=dernier)
+
+
+# ------------------------------------------------------------------ identité
+@_protege
+def moi() -> str:
+    k = _noyau()
+
+    def lire():
+        return {"peer_id": k.identity.peer_id, "empreinte": k.identity.fingerprint,
+                "nom": k.config.get("node.alias", "") or "Moi",
+                "adresse": k.adresse_a_partager() if hasattr(k, "adresse_a_partager") else None}
+    return _ok(**_dans_boucle(lire))
+
+
+@_protege
+def carte(chemin_image: str = "") -> str:
+    """Texte de la carte (pour le QR et le partage) et, si demandé, son image."""
+    k = _noyau()
+    from nkul.services import identity_card as ic
+
+    def faire():
+        alias = k.config.get("node.alias", "")
+        adresse = k.adresse_a_partager()
+        publique = k.adresse_publique_a_partager()
+        texte = ic.build(k.identity, alias, adresse, None, publique)
+        image = None
+        if chemin_image:
+            try:
+                image = str(ic.render(k.identity, Path(chemin_image), alias, adresse, None, None, publique))
+            except Exception:  # noqa: BLE001 — Pillow absent : le texte suffit
+                image = None
+        return texte, image
+    texte, image = _dans_boucle(faire)
+    return _ok(texte=texte, image=image)
+
+
+@_protege
+def renommer_moi(nom: str) -> str:
+    k = _noyau()
+    _dans_boucle(lambda: (k.config.set("node.alias", nom.strip()[:40]), _sauver_config(k)))
+    return _ok()
+
+
+def _sauver_config(k) -> None:
+    for nom in ("save", "enregistrer", "persist"):
+        f = getattr(k.config, nom, None)
+        if callable(f):
+            try:
+                f(k.data_dir / "config.json")
+            except TypeError:
+                f()
+            break
+    temoin = getattr(k, "_temoin_config", None)
+    if callable(temoin):
+        temoin()
+
+
+# ------------------------------------------------------------------ correspondants
+def _fiche(k, p, non_lus: dict) -> dict:
+    dernier = None
+    try:
+        hist = k.messages.conversation(p.peer_id, limit=1)
+        if hist:
+            m = hist[-1]
+            dernier = {"texte": (m.content if m.msg_type == "text" else "📎 " + (m.nature or "fichier"))[:80],
+                       "heure": m.timestamp, "sortant": m.direction == "out"}
+    except Exception:  # noqa: BLE001
+        pass
+    return {
+        "peer_id": p.peer_id, "nom": p.label, "etat": p.state(),
+        "approuve": bool(p.trusted), "authentifie": bool(p.authenticated), "bloque": bool(p.blocked),
+        "en_ligne": bool(p.is_alive()), "non_lus": int(non_lus.get(p.peer_id, 0)),
+        "ephemere_s": int(getattr(p, "ephemere_s", 0) or 0), "categorie": getattr(p, "categorie", "") or "",
+        "empreinte": p.fingerprint, "dernier": dernier, "vu": int(getattr(p, "last_seen", 0) or 0),
+    }
+
+
+@_protege
+def contacts() -> str:
+    k = _noyau()
+
+    def lire():
+        non_lus = dict(k.messages.unread_summary())
+        visibles = [p for p in k.registry.all() if not getattr(p, "etat", "")]
+
+        def rang(p):
+            return (0 if non_lus.get(p.peer_id) else 1, 2 if p.blocked else (0 if p.is_alive() else 1), -p.last_seen)
+        return [_fiche(k, p, non_lus) for p in sorted(visibles, key=rang)]
+    return _ok(contacts=_dans_boucle(lire))
+
+
+@_protege
+def contact(peer_id: str) -> str:
+    k = _noyau()
+
+    def lire():
+        p = k.registry.get(peer_id)
+        if p is None:
+            return None
+        return _fiche(k, p, dict(k.messages.unread_summary()))
+    f = _dans_boucle(lire)
+    return _ok(contact=f) if f else _err("Correspondant inconnu.")
+
+
+@_protege
+def ajouter(nom: str, identifiant: str, adresse: str = "") -> str:
+    k = _noyau()
+    identifiant = identifiant.strip().lower()
+    if len(identifiant) != 64 or any(c not in "0123456789abcdef" for c in identifiant):
+        return _err("L'identifiant doit compter 64 caractères hexadécimaux.")
+    if identifiant == k.identity.peer_id:
+        return _err("C'est votre propre identifiant.")
+
+    def faire():
+        p = k.registry.add(identifiant, endpoint=adresse.strip() or None, source="manuel")
+        if nom.strip():
+            k.registry.set_alias(identifiant, nom.strip()[:40])
+        k._persist_peer(p)
+        return p.peer_id
+    pid = _dans_boucle(faire)
+    try:
+        _executer(k.connect(pid), 15)
+    except Exception:  # noqa: BLE001 — injoignable pour l'instant : il sera essayé plus tard
+        pass
+    return _ok(peer_id=pid)
+
+
+@_protege
+def importer_carte(texte: str, nom: str = "") -> str:
+    """Enregistre un correspondant d'après le texte de sa carte (QR scanné ou collé)."""
+    k = _noyau()
+    from nkul.services import identity_card as ic
+
+    def faire():
+        verdict = ic.load(texte.strip(), k.registry)
+        if not verdict.usable:
+            return {"ok": False, "erreur": verdict.message}
+        p = k.enregistrer_carte(verdict.card, source="carte")
+        alias = nom.strip() or verdict.card.alias
+        if alias:
+            k.registry.set_alias(p.peer_id, alias[:40])
+        k._persist_peer(p)
+        return {"ok": True, "peer_id": p.peer_id, "message": verdict.message,
+                "nom_annonce": verdict.card.alias}
+    r = _dans_boucle(faire)
+    if not r.get("ok"):
+        return _err(r.get("erreur", "Carte illisible."))
+    try:
+        _executer(k.connect(r["peer_id"]), 15)
+    except Exception:  # noqa: BLE001
+        pass
+    return _json(r)
+
+
+@_protege
+def code_verification(peer_id: str) -> str:
+    """Les six mots (et leur variante en chiffres) à comparer de vive voix."""
+    k = _noyau()
+    from nkul.core.crypto import sas
+
+    def faire():
+        p = k.registry.get(peer_id)
+        if p is None:
+            return None
+        return {"mots": sas.sas_words(k.identity, p.peer_id), "chiffres": sas.sas_digits_groupes(k.identity, p.peer_id),
+                "mon_empreinte": k.identity.fingerprint, "son_empreinte": p.fingerprint,
+                "nom": p.label, "authentifie": bool(p.authenticated), "approuve": bool(p.trusted)}
+    r = _dans_boucle(faire)
+    return _ok(**r) if r else _err("Correspondant inconnu.")
+
+
+def _maj_pair(peer_id: str, **attributs) -> str:
+    k = _noyau()
+
+    def faire():
+        p = k.registry.get(peer_id)
+        if p is None:
+            return False
+        for nom, valeur in attributs.items():
+            setattr(p, nom, valeur)
+        k._persist_peer(p)
+        k.bus.emit("peer.etat", peer_id=p.peer_id, etat=p.state())
+        return True
+    return _ok() if _dans_boucle(faire) else _err("Correspondant inconnu.")
+
+
+@_protege
+def approuver(peer_id: str) -> str:
+    """À n'appeler qu'après comparaison des six mots de vive voix."""
+    return _maj_pair(peer_id, trusted=True, blocked=False)
+
+
+@_protege
+def retirer_approbation(peer_id: str) -> str:
+    return _maj_pair(peer_id, trusted=False)
+
+
+@_protege
+def bloquer(peer_id: str, oui: bool = True) -> str:
+    return _maj_pair(peer_id, blocked=bool(oui), **({"trusted": False} if oui else {}))
+
+
+@_protege
+def renommer(peer_id: str, nom: str) -> str:
+    k = _noyau()
+    _dans_boucle(lambda: (k.registry.set_alias(peer_id, nom.strip()[:40]), k._persist_peer(k.registry.get(peer_id))))
+    return _ok()
+
+
+@_protege
+def supprimer(peer_id: str, mode: str = "corbeille") -> str:
+    """mode : corbeille, archive ou definitif — par la commande /del, comme sur PC."""
+    option = {"corbeille": "", "archive": " --archive", "definitif": " --definitif"}.get(mode, "")
+    return commande(f"/del {peer_id}{option}")
+
+
+# ------------------------------------------------------------------ messages
+def _msg(m) -> dict:
+    return {"id": m.message_id, "sortant": m.direction == "out", "type": m.msg_type, "texte": m.content,
+            "heure": m.timestamp, "remis": bool(m.delivered), "lu": bool(m.lu_par_pair),
+            "expire_a": int(m.expire_a or 0), "nature": m.nature or ""}
+
+
+@_protege
+def conversation(peer_id: str, limite: int = 60) -> str:
+    k = _noyau()
+
+    def lire():
+        liste = k.messages.conversation(peer_id, limit=int(limite))
+        k.lire_conversation(peer_id)
+        return [_msg(m) for m in liste if m.msg_type != "fichier"]
+    return _ok(messages=_dans_boucle(lire))
+
+
+@_protege
+def envoyer(peer_id: str, texte: str) -> str:
+    texte = texte.strip()
+    if not texte:
+        return _err("Message vide.")
+    r = _executer(_noyau().send_text(peer_id, texte))
+    return _ok(resultat=_resume(r))
+
+
+@_protege
+def ephemere(peer_id: str, secondes: int) -> str:
+    r = _executer(_noyau().regler_ephemere(peer_id, int(secondes)))
+    return _ok(resultat=_resume(r))
+
+
+@_protege
+def chercher(texte: str) -> str:
+    k = _noyau()
+
+    def faire():
+        res = k.rechercher(texte)
+        sortie = []
+        for m in res[:100]:
+            p = k.registry.get(m.peer_id) if m.peer_id else None
+            sortie.append({**_msg(m), "peer_id": m.peer_id, "nom": p.label if p else "", "group_id": m.group_id})
+        return sortie
+    return _ok(resultats=_dans_boucle(faire))
+
+
+# ------------------------------------------------------------------ fichiers
+@_protege
+def envoyer_fichier(peer_id: str, chemin: str) -> str:
+    r = _executer(_noyau().send_file(peer_id, Path(chemin)), 120)
+    return _ok(resultat=_resume(r))
+
+
+@_protege
+def transferts(peer_id: str = "") -> str:
+    k = _noyau()
+
+    def lire():
+        sortie = []
+        for t in k.transfers.all():
+            if peer_id and getattr(t, "peer_id", "") != peer_id:
+                continue
+            man = getattr(t, "manifest", None)
+            sortie.append({
+                "transfer_id": t.transfer_id, "peer_id": getattr(t, "peer_id", ""),
+                "sens": getattr(t, "direction", ""), "etat": str(getattr(t, "state", "")),
+                "nom": getattr(man, "name", ""), "taille": int(getattr(man, "size", 0) or 0),
+                "progres": float(getattr(t, "progress", 0) or 0),
+                "chemin": str(t.path or ""),
+            })
+        return sortie
+    return _ok(transferts=_dans_boucle(lire))
+
+
+@_protege
+def repondre_fichier(transfer_id: str, accepter: bool) -> str:
+    r = _executer(_noyau().respond_to_offer(transfer_id, bool(accepter)))
+    return _ok(resultat=_resume(r))
+
+
+# ------------------------------------------------------------------ groupes
+@_protege
+def groupes() -> str:
+    k = _noyau()
+
+    def lire():
+        sortie = []
+        for g in k.groups.list_groups():
+            dernier = None
+            try:
+                h = k.messages.group_history(g.group_id, limit=1)
+                if h:
+                    dernier = {"texte": h[-1].content[:80], "heure": h[-1].timestamp}
+            except Exception:  # noqa: BLE001
+                pass
+            sortie.append({"group_id": g.group_id, "nom": g.name, "membres": len(g.members), "dernier": dernier})
+        return sortie
+    return _ok(groupes=_dans_boucle(lire))
+
+
+@_protege
+def conversation_groupe(group_id: str, limite: int = 60) -> str:
+    k = _noyau()
+
+    def lire():
+        sortie = []
+        for m in k.messages.group_history(group_id, limit=int(limite)):
+            p = k.registry.get(m.peer_id) if m.peer_id else None
+            sortie.append({**_msg(m), "auteur": "Moi" if m.direction == "out" else (p.label if p else m.peer_id[:8])})
+        return sortie
+    return _ok(messages=_dans_boucle(lire))
+
+
+@_protege
+def envoyer_groupe(group_id: str, texte: str) -> str:
+    r = _executer(_noyau().send_group(group_id, texte.strip()))
+    return _ok(resultat=_resume(r))
+
+
+@_protege
+def engendrer_totem() -> str:
+    from nkul.core.protocol import groups as g
+    for nom in ("engendrer_totem", "generer_totem", "new_totem", "totem_aleatoire"):
+        f = getattr(g, nom, None)
+        if callable(f):
+            return _ok(totem=f())
+    import secrets
+    mots = ["baobab", "wouri", "tambour", "lune", "fleuve", "colline", "ndop", "kente", "manioc", "pirogue",
+            "savane", "mangue", "soleil", "calebasse", "balafon", "safou"]
+    return _ok(totem="-".join(secrets.choice(mots) for _ in range(3)) + "-" + str(secrets.randbelow(90) + 10))
+
+
+@_protege
+def creer_groupe(nom: str, totem: str) -> str:
+    return commande(f"/group create {shlex.quote(nom)} {shlex.quote(totem)}")
+
+
+@_protege
+def inviter(group_id: str, peer_ids: list) -> str:
+    k = _noyau()
+    r = _executer(k.inviter_au_groupe(group_id, list(peer_ids)))
+    return _ok(resultat=_resume(r))
+
+
+@_protege
+def rejoindre(groupe: str, totem: str) -> str:
+    return commande(f"/group join {shlex.quote(groupe)} {shlex.quote(totem)}")
+
+
+# ------------------------------------------------------------------ réglages et état
+@_protege
+def statut() -> str:
+    k = _noyau()
+
+    def lire():
+        s = k.status()
+        a = k.anonymity_snapshot() if hasattr(k, "anonymity_snapshot") else {}
+        return {"statut": _resume(s), "anonymat": _resume(a)}
+    return _ok(**_dans_boucle(lire))
+
+
+@_protege
+def reglage(cle: str) -> str:
+    k = _noyau()
+    return _ok(valeur=_dans_boucle(k.config.get, cle, None))
+
+
+@_protege
+def regler(cle: str, valeur) -> str:
+    """Par /config set : la copie témoin est mise à jour, aucune alerte au redémarrage."""
+    if isinstance(valeur, bool):
+        valeur = "true" if valeur else "false"
+    return commande(f"/config set {cle} {shlex.quote(str(valeur))}")
+
+
+@_protege
+def commande(ligne: str) -> str:
+    """Exécute une commande de la console — les 95 commandes du PC, à l'identique."""
+    k = _noyau()
+    from nkul.ui.console.registry import CommandContext, CommandError, CommandRegistry
+    from nkul.ui.console.commands import ALL_COMMANDS
+    if _etat["registre"] is None:
+        r = CommandRegistry()
+        r.register_all(ALL_COMMANDS)
+        _etat["registre"] = r
+        _etat["console"] = _Console(r)
+    ligne = ligne.strip()
+    if not ligne.startswith("/"):
+        return _err("Les commandes commencent par « / ». Tapez /help.")
+    try:
+        jetons = shlex.split(ligne)
+    except ValueError:
+        jetons = ligne.split()
+    cmd = _etat["registre"].resolve(jetons[0])
+    if cmd is None:
+        suggestion = _etat["registre"].suggest(jetons[0])
+        return _err(f"Commande inconnue : {jetons[0]}" + (f" — vouliez-vous dire {suggestion} ?" if suggestion else ""))
+    contexte = CommandContext(kernel=k, console=_etat["console"], raw=ligne)
+    try:
+        cmd.check(jetons[1:])
+        sortie = _executer(cmd.execute(contexte, jetons[1:]), 60)
+    except CommandError as e:
+        return _err(str(e))
+    texte = (sortie or "") + ("\n" + "\n".join(_etat["console"].tampon) if _etat["console"].tampon else "")
+    _etat["console"].tampon.clear()
+    return _ok(sortie=texte.strip())
+
+
+class _Console:
+    """Ce que les commandes attendent d'une console (comme _ConsoleBridge sur PC)."""
+
+    def __init__(self, registre) -> None:
+        self.registry = registre
+        self.passphrase = None
+        self.active_peer = None
+        self.debug = False
+        self.log_buffer: list[str] = []
+        self.tampon: list[str] = []
+
+    def stop(self) -> None:
+        threading.Thread(target=fermer, daemon=True).start()
+
+    def append(self, texte, *_a, **_k) -> None:
+        self.tampon.append(str(texte))

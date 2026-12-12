@@ -1,0 +1,226 @@
+# NKUL — Construire l'APK Android et l'éprouver sur un émulateur.
+#
+# 1. Le noyau est éprouvé sur PC (Python 3.11, mêmes versions que dans l'APK).
+# 2. L'APK est construit : version d'essai (avec l'épreuve automatique) et, si
+#    les secrets de signature sont présents, version signée à installer.
+# 3. Un émulateur Android démarre, installe la version d'essai, lance l'épreuve
+#    du noyau (deux nœuds réels, messages, accusés, groupe…) puis parcourt
+#    l'interface comme une personne, captures d'écran à l'appui.
+# 4. Tout est publié dans la préversion « android-essai » : APK, SHA-256,
+#    relevés et captures — lisibles sans accès aux journaux d'Actions.
+#
+# © Metsiem Éric Gabriel
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'code/android/**'
+      - 'code/nkul/nkul/**'
+      - '.github/workflows/apk-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # Paquets d'aiohttp sans extension C : la version pure Python suffit au noyau
+      AIOHTTP_NO_EXTENSIONS: "1"
+      MULTIDICT_NO_EXTENSIONS: "1"
+      YARL_NO_EXTENSIONS: "1"
+      FROZENLIST_NO_EXTENSIONS: "1"
+      PROPCACHE_NO_EXTENSIONS: "1"
+      KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '17' }
+
+      - id: py
+        uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+
+      - name: Épreuve du noyau sur PC
+        continue-on-error: true
+        run: |
+          mkdir -p rapport
+          python -m pip install -q "pynacl==1.5.0" "cryptography==42.0.8" "cbor2>=5.4,<6" "aiohttp>=3.9,<3.12" \
+            "argon2-cffi-bindings==21.2.0" argon2-cffi "kademlia>=2.2.2"
+          cd code
+          PYTHONPATH=nkul:android/app/src/main/python timeout 600 python -c \
+            "from nkul_android import autotest; autotest.lancer()" 2>&1 | grep "AUTOTEST" | tee ../rapport/pc.txt
+
+      - name: Version
+        id: v
+        run: |
+          v=$(grep -oP '__version__\s*=\s*"\K[^"]+' code/nkul/nkul/__init__.py)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version du noyau : $v"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Construire la version d'essai
+        id: essai
+        continue-on-error: true
+        working-directory: code/android
+        env:
+          NKUL_BUILD_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee ../../rapport/construction-essai.log
+
+      - name: Construire la version signée
+        id: signee
+        if: env.KS_B64 != ''
+        continue-on-error: true
+        working-directory: code/android
+        env:
+          NKUL_BUILD_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: |
+          set -o pipefail
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/nkul.jks"
+          ./gradlew --no-daemon assembleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/nkul.jks" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KS_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KS_KEY_PASS" 2>&1 | tee ../../rapport/construction-signee.log
+          rm -f "$RUNNER_TEMP/nkul.jks"
+
+      - name: Rassembler les APK
+        run: |
+          mkdir -p sortie
+          v=${{ steps.v.outputs.version }}
+          d=code/android/app/build/outputs/apk
+          [ -f $d/debug/app-debug.apk ] && cp $d/debug/app-debug.apk sortie/NKUL-$v-essai.apk || true
+          [ -f $d/release/app-release.apk ] && cp $d/release/app-release.apk sortie/NKUL-$v.apk || true
+          (cd sortie && ls *.apk >/dev/null 2>&1 && sha256sum *.apk > SHA256SUMS.txt) || true
+          ls -l sortie
+
+      - name: Écrire l'épreuve sur émulateur
+        if: steps.essai.outcome == 'success'
+        run: |
+          cat > epreuve.sh <<'SH'
+          set -u
+          v=$(cat version.txt)
+          adb install -r "sortie/NKUL-$v-essai.apk" || { echo "AUTOTEST installation = échec" > rapport/emulateur.txt; exit 0; }
+          adb logcat -c
+          adb shell am start -n cm.umutum.nkul.essai/cm.umutum.nkul.MainActivity --ez autotest true
+          for i in $(seq 1 60); do
+            sleep 5
+            if adb logcat -d | grep -q "AUTOTEST fin"; then break; fi
+          done
+          adb logcat -d | grep -o "AUTOTEST [a-z_éû]* = .*" | awk '!vu[$0]++' > rapport/emulateur.txt
+          [ -s rapport/emulateur.txt ] || echo "aucune ligne AUTOTEST" > rapport/emulateur.txt
+          adb logcat -d | grep -E "python\.(stderr|stdout)|AndroidRuntime|FATAL" | tail -150 > rapport/journal-emulateur.txt || true
+          adb shell am force-stop cm.umutum.nkul.essai
+          adb logcat -c
+          python3 code/android/ci/parcours.py cm.umutum.nkul.essai captures || true
+          cp captures/parcours.txt rapport/parcours.txt 2>/dev/null || echo "aucun parcours" > rapport/parcours.txt
+          adb logcat -d | grep -E "python\.stderr|AndroidRuntime|FATAL EXCEPTION" -A3 | tail -120 > rapport/journal-parcours.txt || true
+          exit 0
+          SH
+          sed -i 's/^          //' epreuve.sh
+          echo "${{ steps.v.outputs.version }}" > version.txt
+          bash -n epreuve.sh && echo "épreuve prête"
+
+      - name: Autoriser la virtualisation
+        if: steps.essai.outcome == 'success'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Émulateur Android — épreuve et parcours
+        if: steps.essai.outcome == 'success'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash epreuve.sh
+
+      - name: Rédiger le rapport
+        if: always()
+        run: |
+          v=${{ steps.v.outputs.version }}
+          r=rapport/corps.md
+          {
+            echo "## NKUL $v pour Android — préversion d'essai"
+            echo
+            echo "Auteur : **Metsiem Éric Gabriel**"
+            echo
+            echo "Commit \`${GITHUB_SHA::7}\` · $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "- Construction (essai) : **${{ steps.essai.outcome }}**"
+            echo "- Construction (signée) : **${{ steps.signee.outcome || 'sans secrets' }}**"
+            echo
+            if [ -f sortie/NKUL-$v.apk ]; then
+              echo "**À installer : \`NKUL-$v.apk\`** (signée). La version « essai » sert aux épreuves."
+            else
+              echo "**À installer : \`NKUL-$v-essai.apk\`** — les secrets de signature ne sont pas encore configurés."
+            fi
+            echo
+            echo "### Épreuve du noyau sur l'émulateur (Android 13, x86_64)"
+            echo '```'; cat rapport/emulateur.txt 2>/dev/null || echo "non exécutée"; echo '```'
+            echo "### Parcours de l'interface"
+            echo '```'; cat rapport/parcours.txt 2>/dev/null || echo "non exécuté"; echo '```'
+            echo "### Épreuve du noyau sur PC (Python 3.11)"
+            echo '```'; cat rapport/pc.txt 2>/dev/null || echo "non exécutée"; echo '```'
+            echo "### SHA-256"
+            echo '```'; cat sortie/SHA256SUMS.txt 2>/dev/null || echo "aucun APK"; echo '```'
+            if [ "${{ steps.essai.outcome }}" != "success" ]; then
+              echo "### Erreurs de construction"
+              echo '```'
+              grep -E "^e: |error:|ERROR|FAILED|What went wrong|Could not|> " rapport/construction-essai.log | head -60
+              echo "…"
+              tail -60 rapport/construction-essai.log
+              echo '```'
+            fi
+            if [ -s rapport/journal-emulateur.txt ]; then
+              echo "<details><summary>Journal Python sur l'émulateur</summary>"; echo; echo '```'
+              tail -80 rapport/journal-emulateur.txt; echo '```'; echo "</details>"
+            fi
+            if [ -s rapport/journal-parcours.txt ]; then
+              echo "<details><summary>Erreurs pendant le parcours</summary>"; echo; echo '```'
+              tail -80 rapport/journal-parcours.txt; echo '```'; echo "</details>"
+            fi
+          } > $r
+          head -c 120000 $r > rapport/corps-court.md
+          cp rapport/*.txt rapport/*.log sortie/ 2>/dev/null || true
+          cp captures/*.png sortie/ 2>/dev/null || true
+          ls -l sortie
+
+      - name: Déplacer l'étiquette android-essai
+        if: always()
+        run: |
+          git tag -f android-essai
+          git push -f origin refs/tags/android-essai
+
+      - name: Publier la préversion
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-essai
+          name: NKUL ${{ steps.v.outputs.version }} — Android (essai)
+          body_path: rapport/corps-court.md
+          prerelease: true
+          make_latest: false
+          files: sortie/*

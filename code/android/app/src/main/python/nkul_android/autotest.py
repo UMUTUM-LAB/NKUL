@@ -1,0 +1,185 @@
+"""
+autotest.py — Épreuve du noyau sur l'appareil lui-même.
+
+Lancée par la version d'essai de l'APK (et par les tests sur PC), elle démarre
+deux nœuds réels dans le même processus — « Alpha » par la passerelle, comme
+l'interface, et « Bêta » à côté —, les relie par la boucle locale et parcourt la
+messagerie : identité, ajout par carte, code de vérification, message, accusé,
+éphémère, groupe, commande de console. Chaque étape écrit une ligne
+« AUTOTEST <étape> = <verdict> » que l'émulateur relève dans le journal.
+
+Auteur : Metsiem Éric Gabriel
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from . import pont
+
+
+def _log(etape: str, verdict: str, sortie) -> None:
+    ligne = f"AUTOTEST {etape} = {verdict}"
+    sortie.append(ligne)
+    print(ligne, flush=True)
+
+
+def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
+    """Rend le relevé complet (une ligne par étape) ; « AUTOTEST fin » à la fin."""
+    sortie: list[str] = []
+    base = Path(dossier_base) if dossier_base else Path(tempfile.mkdtemp(prefix="nkul-autotest-"))
+    shutil.rmtree(base, ignore_errors=True)
+    base.mkdir(parents=True)
+    beta_noyau = {}
+
+    def j(texte):
+        return json.loads(texte)
+
+    try:
+        # 1. Les bibliothèques natives du noyau sont-elles là ?
+        import nacl.public  # noqa: F401
+        import cryptography  # noqa: F401
+        import cbor2  # noqa: F401
+        import aiohttp  # noqa: F401
+        try:
+            import argon2  # noqa: F401
+            kdf = "argon2id"
+        except ImportError:
+            kdf = "pbkdf2 (argon2 absent)"
+        _log("bibliotheques", f"ok ({kdf})", sortie)
+
+        # 2. Alpha, par la passerelle — exactement comme l'interface
+        r = j(pont.ouvrir(str(base / "alpha"), "phrase-autotest-alpha-1", "Alpha", port_base))
+        _log("ouverture", "ok" if r.get("ok") else f"échec {r.get('erreur')}", sortie)
+        if not r.get("ok"):
+            return "\n".join(sortie)
+        alpha_id = r["peer_id"]
+
+        # 3. Bêta, un second nœud réel dans sa propre boucle
+        pret = threading.Event()
+
+        def fil_beta():
+            boucle = asyncio.new_event_loop()
+            asyncio.set_event_loop(boucle)
+            from nkul.core.kernel import ConfigManager, Kernel
+            cfg = ConfigManager({"node": {"alias": "Bêta"},
+                                 "network": {"dht_port": port_base + 1, "transport_port": port_base + 1001,
+                                             "enable_dht": False, "enable_ipfs_discovery": False,
+                                             "enable_lan_discovery": False, "stun_servers": []},
+                                 "ipfs": {"enabled": False}})
+            k = Kernel(cfg, base / "beta")
+            boucle.run_until_complete(k.boot("phrase-autotest-beta-22"))
+            boucle.run_until_complete(k.start_background())
+            beta_noyau["k"], beta_noyau["boucle"] = k, boucle
+            pret.set()
+            boucle.run_forever()
+        threading.Thread(target=fil_beta, daemon=True).start()
+        pret.wait(90)
+        bk, bb = beta_noyau["k"], beta_noyau["boucle"]
+
+        def beta(coro, delai=30):
+            return asyncio.run_coroutine_threadsafe(coro, bb).result(delai)
+
+        def beta_f(f, *a):
+            async def g():
+                return f(*a)
+            return beta(g())
+        _log("second_noeud", "ok", sortie)
+
+        # 4. Ajout par la carte de Bêta (le texte du QR)
+        from nkul.services import identity_card as ic
+        carte_beta = beta_f(lambda: ic.build(bk.identity, "Bêta", f"127.0.0.1:{port_base + 1001}"))
+        r = j(pont.importer_carte(carte_beta, "Bêta"))
+        _log("carte", "ok" if r.get("ok") else f"échec {r.get('erreur')}", sortie)
+        beta_id = bk.identity.peer_id
+        beta_f(lambda: bk.registry.add(alpha_id, endpoint=f"127.0.0.1:{port_base + 1000}", source="manuel"))
+        time.sleep(2.5)
+
+        # 5. Authentification
+        ok = False
+        for _ in range(20):
+            c = j(pont.contact(beta_id)).get("contact") or {}
+            if c.get("authentifie"):
+                ok = True
+                break
+            time.sleep(1)
+        _log("authentification", "ok" if ok else "échec", sortie)
+
+        # 6. Code de vérification : les deux côtés voient les mêmes six mots
+        mots_a = j(pont.code_verification(beta_id)).get("mots")
+        from nkul.core.crypto import sas
+        mots_b = beta_f(sas.sas_words, bk.identity, alpha_id)
+        _log("verification", "ok" if mots_a and mots_a == mots_b else f"échec {mots_a} / {mots_b}", sortie)
+        pont.approuver(beta_id)
+
+        # 7. Message d'Alpha à Bêta, et accusé de remise
+        r = j(pont.envoyer(beta_id, "Bonjour Bêta, ceci est l'autotest Android."))
+        recu = False
+        for _ in range(20):
+            hist = beta_f(lambda: bk.messages.conversation(alpha_id, limit=5))
+            if any("autotest Android" in m.content for m in hist):
+                recu = True
+                break
+            time.sleep(0.5)
+        _log("message", "ok" if recu else f"échec {r}", sortie)
+        remis = False
+        for _ in range(20):
+            msgs = j(pont.conversation(beta_id)).get("messages", [])
+            if any(m["sortant"] and m["remis"] for m in msgs):
+                remis = True
+                break
+            time.sleep(0.5)
+        _log("accuse", "ok" if remis else "échec", sortie)
+
+        # 8. Réponse de Bêta, vue par Alpha et signalée en événement
+        dernier = j(pont.evenements(0)).get("dernier", 0)
+        beta(bk.send_text(alpha_id, "Bien reçu, Alpha."))
+        evt = False
+        for _ in range(20):
+            ev = j(pont.evenements(dernier)).get("evenements", [])
+            if any(e["type"] == "message.received" for e in ev):
+                evt = True
+                break
+            time.sleep(0.5)
+        _log("reception", "ok" if evt else "échec", sortie)
+
+        # 9. Éphémère
+        r = j(pont.ephemere(beta_id, 300))
+        _log("ephemere", "ok" if r.get("ok") else f"échec {r.get('erreur')}", sortie)
+
+        # 10. Groupe par la console
+        totem = j(pont.engendrer_totem()).get("totem", "")
+        r = j(pont.creer_groupe("autotest", totem))
+        g = j(pont.groupes()).get("groupes", [])
+        _log("groupe", "ok" if any(x["nom"] == "autotest" for x in g) else f"échec {r}", sortie)
+
+        # 11. Une commande de console quelconque
+        r = j(pont.commande("/status"))
+        _log("console", "ok" if r.get("ok") and "Identifiant" in r.get("sortie", "") else f"échec {r}", sortie)
+
+        # 12. Carte en image (Pillow)
+        r = j(pont.carte(str(base / "carte.png")))
+        _log("carte_image", "ok" if r.get("image") else "texte seul (Pillow absent)", sortie)
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        _log("exception", f"{e.__class__.__name__}: {e} | {traceback.format_exc(limit=3)!r}", sortie)
+    finally:
+        try:
+            pont.fermer()
+        except Exception:  # noqa: BLE001
+            pass
+        if beta_noyau.get("k"):
+            try:
+                asyncio.run_coroutine_threadsafe(beta_noyau["k"].shutdown(), beta_noyau["boucle"]).result(20)
+            except Exception:  # noqa: BLE001
+                pass
+            beta_noyau["boucle"].call_soon_threadsafe(beta_noyau["boucle"].stop)
+        echecs = [s for s in sortie if " = ok" not in s and "texte seul" not in s]
+        _log("bilan", "ok" if not echecs else f"{len(echecs)} échec(s)", sortie)
+        _log("fin", "terminé", sortie)
+    return "\n".join(sortie)

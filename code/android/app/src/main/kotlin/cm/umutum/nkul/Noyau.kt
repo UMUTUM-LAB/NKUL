@@ -1,0 +1,107 @@
+// NKUL pour Android — © Metsiem Éric Gabriel
+package cm.umutum.nkul
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.chaquo.python.PyObject
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Accès au noyau Python de NKUL, par la passerelle `nkul_android.pont`.
+ *
+ * Chaque fonction de la passerelle rend du JSON ; ici, on l'appelle hors du fil
+ * de l'écran et l'on rend la réponse au fil principal. Les événements du noyau
+ * (message reçu, accusé…) sont relevés toutes les secondes et distribués aux
+ * écrans abonnés.
+ */
+object Noyau {
+    private lateinit var appli: Context
+    private var pont: PyObject? = null
+    private val travailleurs = Executors.newCachedThreadPool()
+    private val principal = Handler(Looper.getMainLooper())
+
+    /** Écrans abonnés aux événements du noyau. */
+    private val ecouteurs = mutableSetOf<(JSONObject) -> Unit>()
+    @Volatile private var releveActif = false
+    @Volatile private var dernier = 0L
+
+    /** Conversation affichée à l'écran (pas de notification pour elle). */
+    @Volatile var conversationVisible: String? = null
+    @Volatile var ecransVisibles = 0
+
+    @Volatile var ouvert = false
+        private set
+
+    fun demarrer(ctx: Context) {
+        if (::appli.isInitialized && pont != null) return
+        appli = ctx.applicationContext
+        if (!Python.isStarted()) Python.start(AndroidPlatform(appli))
+        pont = Python.getInstance().getModule("nkul_android.pont")
+    }
+
+    val dossier: String
+        get() = File(appli.filesDir, "nkul").absolutePath
+
+    /** Appel synchrone — jamais depuis le fil de l'écran. */
+    fun appel(fonction: String, vararg args: Any?): JSONObject {
+        return try {
+            val p = pont ?: return erreur("Le noyau n'est pas chargé.")
+            JSONObject(p.callAttr(fonction, *args).toString())
+        } catch (e: Throwable) {
+            erreur(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** Appel en arrière-plan ; la réponse revient au fil de l'écran. */
+    fun async(fonction: String, vararg args: Any?, rappel: (JSONObject) -> Unit = {}) {
+        travailleurs.execute {
+            val r = appel(fonction, *args)
+            principal.post { rappel(r) }
+        }
+    }
+
+    /** Travail quelconque hors du fil de l'écran. */
+    fun fond(travail: () -> Unit) = travailleurs.execute(travail)
+    fun ecran(travail: () -> Unit) = principal.post(travail)
+
+    fun erreur(message: String): JSONObject = JSONObject().put("ok", false).put("erreur", message)
+
+    fun noterOuvert(oui: Boolean) {
+        ouvert = oui
+        if (oui) lancerReleve() else releveActif = false
+    }
+
+    fun abonner(e: (JSONObject) -> Unit) = synchronized(ecouteurs) { ecouteurs.add(e) }
+    fun desabonner(e: (JSONObject) -> Unit) = synchronized(ecouteurs) { ecouteurs.remove(e) }
+
+    private fun lancerReleve() {
+        if (releveActif) return
+        releveActif = true
+        Thread({
+            while (releveActif) {
+                val r = appel("evenements", dernier)
+                if (r.optBoolean("ok")) {
+                    dernier = r.optLong("dernier", dernier)
+                    val liste = r.optJSONArray("evenements") ?: JSONArray()
+                    for (i in 0 until liste.length()) {
+                        val ev = liste.getJSONObject(i)
+                        val copie = synchronized(ecouteurs) { ecouteurs.toList() }
+                        principal.post { copie.forEach { runCatching { it(ev) } } }
+                    }
+                }
+                try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+            }
+        }, "nkul-releve").apply { isDaemon = true }.start()
+    }
+}
+
+/** Petites aides de lecture JSON. */
+fun JSONObject.ok(): Boolean = optBoolean("ok")
+fun JSONObject.erreur(): String = optString("erreur", "Erreur inconnue.")
+fun JSONArray.objets(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }

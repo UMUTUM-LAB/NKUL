@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nkul" parent="android:Theme.Material">
+        <item name="android:colorPrimary">@color/petrole</item>
+        <item name="android:colorPrimaryDark">@color/petrole_profond</item>
+        <item name="android:colorAccent">@color/accent_texte</item>
+        <item name="android:statusBarColor">@color/panneau</item>
+        <item name="android:navigationBarColor">@color/panneau</item>
+        <item name="android:windowBackground">@color/panneau</item>
+        <item name="android:textColorPrimary">@color/encre</item>
+        <item name="android:textColorSecondary">@color/ardoise</item>
+    </style>
+    <style name="Theme.Nkul.Accueil">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

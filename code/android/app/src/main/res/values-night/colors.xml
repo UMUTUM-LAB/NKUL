@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Palette « Sombre — nuit » de NKUL -->
+<resources>
+    <color name="encre">#E3ECEA</color>
+    <color name="ardoise">#A7B4B9</color>
+    <color name="discret">#7F8D93</color>
+    <color name="panneau">#0F1719</color>
+    <color name="surface">#162124</color>
+    <color name="surface_alt">#1C2A2E</color>
+    <color name="ligne">#2C3D42</color>
+    <color name="champ">#111B1E</color>
+    <color name="petrole">#1A6470</color>
+    <color name="petrole_profond">#185A65</color>
+    <color name="petrole_doux">#17393F</color>
+    <color name="accent_texte">#6FC3D0</color>
+    <color name="verifie">#4CC59A</color>
+    <color name="attente">#E0B04A</color>
+    <color name="danger">#F0717A</color>
+    <color name="danger_doux">#3A1D21</color>
+    <color name="hors_ligne">#4A585D</color>
+    <color name="blanc">#FFFFFF</color>
+    <color name="barre_texte">#E2F0F2</color>
+    <color name="empreinte">#D4EAEE</color>
+    <color name="bulle_moi">#17393F</color>
+    <color name="bulle_lui">#1C2A2E</color>
+</resources>

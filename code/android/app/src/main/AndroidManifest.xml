@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NKUL pour Android — © Metsiem Éric Gabriel -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Le réseau : messages directs, découverte sur le réseau local, relais -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Le nœud reste à l'écoute écran éteint : aucun serveur ne relaie de notification -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- La caméra ne sert qu'à lire le code QR d'une carte -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.Nkul">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Nkul.Accueil"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".DiscussionsActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".ConversationActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AjoutActivity" android:exported="true" android:label="Ajouter un correspondant"
+            android:windowSoftInputMode="adjustResize">
+            <!-- « Partager » le texte d'une carte NKUL depuis une autre application -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".VerificationActivity" android:exported="false" android:label="Vérifier l'identité" />
+        <activity android:name=".CarteActivity" android:exported="false" android:label="Ma carte" />
+        <activity android:name=".ReglagesActivity" android:exported="false" android:label="Réglages"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ConsoleActivity" android:exported="false" android:label="Console"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Lecture du QR : orientation libre, comme le reste de l'application -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
+
+        <service
+            android:name=".NkulService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Nœud de messagerie pair-à-pair : il doit rester à l'écoute pour recevoir les messages, sans serveur central ni notification poussée." />
+        </service>
+    </application>
+</manifest>

@@ -1,0 +1,107 @@
+// NKUL pour Android — module de l'application.
+//
+// Le noyau Python de NKUL (code/nkul/nkul) est recopié tel quel dans l'APK :
+// même protocole, même chiffrement, mêmes commandes que sous Windows et Linux.
+// Chaquopy l'exécute ; l'écran est écrit en Kotlin.
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("com.chaquo.python")
+}
+
+// La version de l'application suit celle du noyau (nkul/__init__.py).
+val noyauSource = rootProject.file("../nkul/nkul")
+val versionNoyau: String = Regex("__version__\\s*=\\s*\"([^\"]+)\"")
+    .find(File(noyauSource, "__init__.py").readText())?.groupValues?.get(1) ?: "0.0.0"
+val versionCodeCalcule: Int = versionNoyau.split(".").map { it.toIntOrNull() ?: 0 }
+    .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
+
+android {
+    namespace = "cm.umutum.nkul"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "cm.umutum.nkul"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = versionCodeCalcule
+        versionName = versionNoyau
+        ndk {
+            // Téléphones (arm64) et émulateurs (x86_64)
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+        }
+        getByName("debug") {
+            applicationIdSuffix = ".essai"
+            versionNameSuffix = "-essai"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("src/main/kotlin")
+        }
+    }
+    packaging {
+        resources.excludes += listOf("META-INF/*.kotlin_module")
+    }
+}
+
+// Recopie du noyau : on écarte l'interface Qt (PyQt n'existe pas sur Android),
+// les tests et les caches. La console, elle, est conservée : ses 95 commandes
+// servent à l'écran « Console » de l'application.
+val dossierNoyau = "build/noyau-python"
+val copierNoyau by tasks.registering(Sync::class) {
+    from(noyauSource) {
+        exclude("ui/qt/**", "ui/gui/**", "**/__pycache__/**", "**/*.pyc", "tests/**")
+    }
+    into(file("$dossierNoyau/nkul"))
+}
+tasks.matching { it.name.startsWith("merge") && it.name.contains("PythonSources") }
+    .configureEach { dependsOn(copierNoyau) }
+tasks.named("preBuild") { dependsOn(copierNoyau) }
+
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        System.getenv("NKUL_BUILD_PYTHON")?.let { buildPython(it) }
+        pip {
+            // Versions disponibles en paquets Android (dépôt Chaquopy) :
+            // ce sont celles que l'épreuve sur PC a validées avec le noyau.
+            install("pynacl==1.5.0")
+            install("cryptography==42.0.8")
+            install("argon2-cffi-bindings==21.2.0")
+            install("argon2-cffi")
+            install("cbor2>=5.4,<6")
+            install("aiohttp>=3.9,<3.12")
+            install("kademlia>=2.2.2")
+        }
+    }
+    sourceSets {
+        getByName("main") {
+            srcDir("src/main/python")
+            srcDir(dossierNoyau)
+        }
+    }
+}
+
+dependencies {
+    // Lecture du code QR des cartes d'identité (caméra) et dessin de la nôtre
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.3")
+}
+
+// La version publiée est signée par GitHub Actions (-Pandroid.injected.signing.*),
+// avec les secrets du dépôt : aucune clé n'est jamais dans les sources.

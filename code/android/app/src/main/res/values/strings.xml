@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NKUL</string>
+    <string name="canal_noeud">Nœud NKUL actif</string>
+    <string name="canal_messages">Messages</string>
+</resources>
