@@ -15,6 +15,21 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- La caméra ne sert qu'à lire le code QR d'une carte -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Appels vocaux : micro, sortie audio, écran d'appel sur l'écran verrouillé -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Bluetooth sans Internet : appareils à proximité -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <!-- Déverrouillage par empreinte (facultatif) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -54,6 +69,10 @@
         <activity android:name=".CarteActivity" android:exported="false" android:label="Ma carte" />
         <activity android:name=".ReglagesActivity" android:exported="false" android:label="Réglages"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AppelActivity" android:exported="false"
+            android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:excludeFromRecents="true" android:screenOrientation="portrait"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
         <activity android:name=".DiagnosticActivity" android:exported="false" android:label="Diagnostic" />
         <activity android:name=".ConsoleActivity" android:exported="false" android:label="Console"
             android:windowSoftInputMode="adjustResize" />
@@ -67,7 +86,7 @@
         <service
             android:name=".NkulService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Nœud de messagerie pair-à-pair : il doit rester à l'écoute pour recevoir les messages, sans serveur central ni notification poussée." />

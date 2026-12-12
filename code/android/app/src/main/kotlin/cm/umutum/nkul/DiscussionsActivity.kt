@@ -22,6 +22,9 @@ import org.json.JSONObject
  */
 class DiscussionsActivity : EcranNkul() {
     private var ongletGroupes = false
+    private var ongletProche = false
+    private lateinit var ongletP: TextView
+    private lateinit var recherche: android.widget.Button
     private var elements: List<JSONObject> = emptyList()
     private lateinit var liste: ListView
     private lateinit var vide: LinearLayout
@@ -56,10 +59,13 @@ class DiscussionsActivity : EcranNkul() {
         racine.ajouter(identite)
 
         val onglets = ligne(8).apply { setPadding(dp(12), dp(10), dp(12), dp(6)) }
-        ongletD = onglet("Discussions") { ongletGroupes = false; rafraichir() }
-        ongletG = onglet("Groupes") { ongletGroupes = true; rafraichir() }
-        onglets.ajouter(ongletD, 0, WRAP, 1f).ajouter(ongletG, 0, WRAP, 1f)
+        ongletD = onglet("Discussions") { ongletGroupes = false; ongletProche = false; rafraichir() }
+        ongletG = onglet("Groupes") { ongletGroupes = true; ongletProche = false; rafraichir() }
+        ongletP = onglet("À proximité") { ongletGroupes = false; ongletProche = true; rechercher(); rafraichir() }
+        onglets.ajouter(ongletD, 0, WRAP, 1f).ajouter(ongletG, 0, WRAP, 1f).ajouter(ongletP, 0, WRAP, 1.2f)
         racine.ajouter(onglets)
+        recherche = bouton("Rechercher les nœuds NKUL", principal = false) { rechercher() }.apply { visibility = View.GONE }
+        racine.addView(recherche, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), 0, dp(12), dp(6)) })
 
         liste = ListView(this).apply {
             adapter = adaptateur
@@ -81,17 +87,36 @@ class DiscussionsActivity : EcranNkul() {
     }
 
     override fun rafraichir() {
-        ongletD.background = if (!ongletGroupes) fond(R.color.petrole_doux, 20) else null
+        ongletD.background = if (!ongletGroupes && !ongletProche) fond(R.color.petrole_doux, 20) else null
         ongletG.background = if (ongletGroupes) fond(R.color.petrole_doux, 20) else null
+        ongletP.background = if (ongletProche) fond(R.color.petrole_doux, 20) else null
+        recherche.visibility = if (ongletProche) View.VISIBLE else View.GONE
         Noyau.async("moi") { r ->
             if (r.ok()) identite.text = "${r.optString("nom")}  ·  ${r.optString("empreinte")}"
         }
-        val fonction = if (ongletGroupes) "groupes" else "contacts"
+        val (fonction, cle) = when {
+            ongletProche -> "proximite" to "noeuds"
+            ongletGroupes -> "groupes" to "groupes"
+            else -> "contacts" to "contacts"
+        }
         Noyau.async(fonction) { r ->
             if (!r.ok()) { bulle(r.erreur()); return@async }
-            elements = (r.optJSONArray(fonction) ?: org.json.JSONArray()).objets()
+            elements = (r.optJSONArray(cle) ?: org.json.JSONArray()).objets()
             adaptateur.notifyDataSetChanged()
             montrerVide(elements.isEmpty())
+        }
+    }
+
+    /** Annonce immédiate sur le réseau local (et Bluetooth s'il est actif), puis nouvelle lecture. */
+    private fun rechercher() {
+        recherche.isEnabled = false
+        recherche.text = "Recherche en cours…"
+        Noyau.async("rechercher") {
+            android.os.Handler(mainLooper).postDelayed({
+                recherche.isEnabled = true
+                recherche.text = "Rechercher les nœuds NKUL"
+                if (!isFinishing) rafraichir()
+            }, 6000)
         }
     }
 
@@ -100,6 +125,15 @@ class DiscussionsActivity : EcranNkul() {
         vide.visibility = if (oui) View.VISIBLE else View.GONE
         vide.removeAllViews()
         if (!oui) return
+        if (ongletProche) {
+            vide.ajouter(titre("Aucun nœud NKUL à portée").apply { gravity = Gravity.CENTER })
+            vide.ajouter(sousTitre("NKUL écoute le réseau en permanence. Un appareil NKUL apparaît ici " +
+                "s'il est sur le même Wi-Fi que vous (ou le même point d'accès), ou à portée Bluetooth " +
+                "quand le Bluetooth est activé dans les Réglages. Certains réseaux publics isolent les " +
+                "appareils entre eux : l'ajout par la carte marche toujours.").apply { gravity = Gravity.CENTER })
+            vide.ajouter(bouton("Ajouter par la carte", principal = false) { startActivity(Intent(this, AjoutActivity::class.java)) })
+            return
+        }
         if (ongletGroupes) {
             vide.ajouter(titre("Aucun groupe").apply { gravity = Gravity.CENTER })
             vide.ajouter(sousTitre("Un groupe réunit des correspondants autour d'un totem, un mot de passe " +
@@ -229,8 +263,9 @@ class DiscussionsActivity : EcranNkul() {
             val dernier = e.optJSONObject("dernier")
             milieu.ajouter(ctx.texte(e.optString("nom"), 16f, gras = true).apply { maxLines = 1 })
             val apercu = when {
-                dernier != null -> (if (dernier.optBoolean("sortant")) "Vous : " else "") + dernier.optString("texte")
+                dernier != null && !e.has("source") -> (if (dernier.optBoolean("sortant")) "Vous : " else "") + dernier.optString("texte")
                 groupe -> "${e.optInt("membres")} membre(s)"
+                e.has("source") -> "${e.optString("source")} · ${etatLibelle(e)}"
                 else -> etatLibelle(e)
             }
             milieu.ajouter(ctx.sousTitre(apercu).apply { maxLines = 1 })

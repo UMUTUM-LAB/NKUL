@@ -71,7 +71,18 @@ object Noyau {
         return r
     }
 
-    /** Appel en arrière-plan ; la réponse revient au fil de l'écran. */
+    // Audio d'un appel : 50 fois par seconde dans chaque sens, sans JSON.
+    private val silence = ByteArray(640)
+
+    fun audioMicro(trame: ByteArray) {
+        runCatching { pont?.callAttr("audio_micro", trame) }
+    }
+
+    fun audioSon(n: Int): ByteArray = try {
+        pont?.callAttr("audio_son", n)?.toJava(ByteArray::class.java) ?: silence
+    } catch (e: Throwable) { silence }
+
+        /** Appel en arrière-plan ; la réponse revient au fil de l'écran. */
     fun async(fonction: String, vararg args: Any?, rappel: (JSONObject) -> Unit = {}) {
         travailleurs.execute {
             val r = appel(fonction, *args)

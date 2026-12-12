@@ -32,15 +32,7 @@ class NkulService : Service() {
     override fun onCreate() {
         super.onCreate()
         creerCanaux(this)
-        val n = Notification.Builder(this, CANAL_NOEUD)
-            .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("NKUL est à l'écoute")
-            .setContentText("Votre nœud reçoit les messages, sans serveur.")
-            .setContentIntent(ouvrirAppli(this, null))
-            .setOngoing(true)
-            .build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, TYPE_USAGE_SPECIAL)
-        else startForeground(1, n)
+        premierPlan(false)
 
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         verrouMulticast = wifi.createMulticastLock("nkul-decouverte").apply {
@@ -50,7 +42,36 @@ class NkulService : Service() {
         Noyau.abonner(surEvenement)
     }
 
+    /**
+     * Notification permanente. Pendant un appel, le service déclare aussi
+     * l'usage du micro : sans cela, Android 14 coupe le micro écran éteint.
+     */
+    private fun premierPlan(appel: Boolean) {
+        val n = Notification.Builder(this, CANAL_NOEUD)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle(if (appel) "Appel NKUL en cours" else "NKUL est à l'écoute")
+            .setContentText(if (appel) "Touchez pour revenir à l'appel." else "Votre nœud reçoit les messages, sans serveur.")
+            .setContentIntent(if (appel) PendingIntent.getActivity(this, 3,
+                Intent(this, AppelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) else ouvrirAppli(this, null))
+            .setOngoing(true)
+            .build()
+        val micro = appel && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= 34 -> startForeground(1, n, TYPE_USAGE_SPECIAL or (if (micro) TYPE_MICRO else 0))
+                Build.VERSION.SDK_INT >= 30 && micro -> startForeground(1, n, TYPE_MICRO)
+                else -> startForeground(1, n)
+            }
+        }.onFailure { runCatching { startForeground(1, n) } }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_APPEL_DEBUT -> { if (Noyau.ouvert) premierPlan(true); return START_STICKY }
+            ACTION_APPEL_FIN -> { if (Noyau.ouvert) premierPlan(false); return START_STICKY }
+        }
         // Relancé par Android après la fermeture du processus : le nœud est
         // fermé (la phrase secrète n'est jamais gardée). On le dit, et l'on
         // ne prétend pas écouter.
@@ -75,9 +96,45 @@ class NkulService : Service() {
         super.onDestroy()
     }
 
+    /** Un appel arrive : l'écran d'appel s'ouvre, ou une notification plein écran le propose. */
+    private fun appelEntrant(ev: JSONObject) {
+        val session = ev.optJSONObject("session") ?: return
+        val pair = ev.optJSONObject("peer")
+        val callId = session.optString("call_id")
+        val nom = pair?.optString("nom")?.ifBlank { null } ?: session.optString("nom", "Correspondant")
+        val vers = { action: String? ->
+            Intent(this, AppelActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("call_id", callId).putExtra("peer_id", session.optString("peer_id"))
+                .putExtra("nom", nom).putExtra("entrant", true).apply { if (action != null) putExtra("action", action) }
+        }
+        if (Noyau.ecransVisibles > 0) { runCatching { startActivity(vers(null)) }; return }
+        val ecran = PendingIntent.getActivity(this, 10, vers(null), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val oui = PendingIntent.getActivity(this, 11, vers("decrocher"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val non = PendingIntent.getActivity(this, 12, vers("refuser"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CANAL_APPELS)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("Appel de $nom")
+            .setContentText("Appel vocal NKUL, chiffré de bout en bout")
+            .setCategory(Notification.CATEGORY_CALL)
+            .setFullScreenIntent(ecran, true)
+            .setContentIntent(ecran)
+            .addAction(Notification.Action.Builder(null, "Refuser", non).build())
+            .addAction(Notification.Action.Builder(null, "Décrocher", oui).build())
+            .setOngoing(true)
+            .setTimeoutAfter(60_000)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_APPEL, n) }
+    }
+
     /** Un message arrive : on prévient, sauf si sa conversation est à l'écran. */
     private fun traiter(ev: JSONObject) {
         val type = ev.optString("type")
+        if (type == "call.incoming") { appelEntrant(ev); return }
+        if (type == "call.ended" || type == "call.active" || type == "call.rejected") {
+            runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_APPEL) }
+            return
+        }
         if (type != "message.received" && type != "group.message" && type != "transfer.offered") return
         val pair = ev.optString("peer_id")
         if (Noyau.ecransVisibles > 0 && Noyau.conversationVisible != null && Noyau.conversationVisible == pair) return
@@ -102,6 +159,12 @@ class NkulService : Service() {
     companion object {
         const val CANAL_NOEUD = "noeud"
         const val CANAL_MESSAGES = "messages"
+        const val CANAL_APPELS = "appels"
+        const val NOTIF_APPEL = 3
+        const val ACTION_APPEL_DEBUT = "cm.umutum.nkul.APPEL_DEBUT"
+        const val ACTION_APPEL_FIN = "cm.umutum.nkul.APPEL_FIN"
+        /** ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE (Android 11). */
+        const val TYPE_MICRO = 0x80
         /** ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE (Android 14). */
         const val TYPE_USAGE_SPECIAL = 0x40000000
 
@@ -111,6 +174,11 @@ class NkulService : Service() {
                 NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
             nm.createNotificationChannel(NotificationChannel(CANAL_MESSAGES, ctx.getString(R.string.canal_messages),
                 NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CANAL_APPELS, "Appels",
+                NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)               // l'écran d'appel sonne lui-même
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            })
         }
 
         fun ouvrirAppli(ctx: Context, pair: String?): PendingIntent {
@@ -123,6 +191,14 @@ class NkulService : Service() {
 
         fun demarrer(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, NkulService::class.java))
+        }
+
+        /** Début ou fin d'appel : notification et usage du micro écran éteint. */
+        fun modeAppel(ctx: Context, appel: Boolean) {
+            runCatching {
+                ctx.startService(Intent(ctx, NkulService::class.java)
+                    .setAction(if (appel) ACTION_APPEL_DEBUT else ACTION_APPEL_FIN))
+            }
         }
 
         fun arreter(ctx: Context) {

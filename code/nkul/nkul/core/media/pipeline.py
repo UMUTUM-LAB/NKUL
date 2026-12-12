@@ -41,7 +41,34 @@ from .devices import (
 )
 from . import codecs as _codecs
 from .flow import RESOLUTIONS, redondance_conseillee
-from .traitement import TraitementVoix
+try:
+    from .traitement import TraitementVoix
+except ImportError:                     # numpy absent : l'application Android
+    class TraitementVoix:               # type: ignore[no-redef]
+        """
+        Sans numpy, la voix passe sans traitement. C'est le cas sur Android, où
+        le téléphone applique lui-même l'annulation d'écho, la réduction de
+        bruit et le gain (source « communication vocale »).
+        """
+        actif = False
+        parole = True
+
+        def __init__(self, echo: bool = True, bruit: bool = True, gain: bool = True,
+                     micro: str | None = None) -> None:
+            self.gain = None
+
+        def jouer(self, pcm: bytes) -> None:
+            pass
+
+        def capter(self, pcm: bytes) -> bytes:
+            return pcm
+
+        def retenir(self) -> None:
+            pass
+
+        def etat(self) -> dict:
+            return {"echo": False, "bruit": False, "gain": False,
+                    "erle_db": None, "gain_x": None, "par": "téléphone"}
 
 try:
     import cv2
@@ -119,7 +146,26 @@ class _Opus:
 # ================================================================ audio
 
 # Micro et haut-parleur réels : voir peripheriques.py (choix, fréquences, découpage).
-from .peripheriques import SEUIL_MUET_DB, SourceMicro, SortieHautParleur  # noqa: E402
+try:
+    from .peripheriques import SEUIL_MUET_DB, SourceMicro, SortieHautParleur  # noqa: E402
+except ImportError:                     # numpy absent (Android) : périphériques fournis par l'hôte
+    SEUIL_MUET_DB = -58.0
+    SourceMicro = SortieHautParleur = None
+
+
+def _niveau_db(pcm: bytes) -> float:
+    """Niveau efficace d'une trame en dBFS, avec ou sans numpy (Android)."""
+    try:
+        from .peripheriques import niveau_db
+        return niveau_db(pcm)
+    except ImportError:
+        import math
+        n = len(pcm) // 2
+        if n == 0:
+            return -100.0
+        echantillons = struct.unpack(f"<{n}h", pcm[:n * 2])
+        rms = math.sqrt(sum(e * e for e in echantillons) / n) / 32768.0
+        return max(-100.0, 20 * math.log10(rms + 1e-10))
 
 
 class AudioPipeline:
@@ -288,8 +334,7 @@ class AudioPipeline:
         BRUT, avant le gain automatique, est observé par fenêtres de 3 s ; le
         changement d'état est signalé à l'interface par ``on_micro_muet``.
         """
-        from .peripheriques import SEUIL_MUET_DB, niveau_db
-        niveau = niveau_db(pcm)
+        niveau = _niveau_db(pcm)
         self._max_brut = max(getattr(self, "_max_brut", -100.0), niveau)
         if niveau > self.stats.get("micro_db_max_appel", -100.0):
             self.stats["micro_db_max_appel"] = round(niveau, 1)

@@ -422,11 +422,15 @@ class ReseauMixin:
             self.maillage.ajouter(lien)
             await lien.start()
             rapport["simule"] = True
-        if self.config.get("proximite.bluetooth", False) and "LienBluetooth" not in actifs:
-            if not bluetooth_disponible():
+        # Un hôte peut fournir son propre lien Bluetooth (l'application Android :
+        # l'API Bluetooth du système, pas les sockets de Python).
+        fabrique = getattr(self, "_fabrique_bluetooth", None)
+        deja = any(isinstance(l, LienBluetooth) and l.actif for l in self.maillage.liens)
+        if self.config.get("proximite.bluetooth", False) and not deja:
+            if fabrique is None and not bluetooth_disponible():
                 rapport["bluetooth"] = "indisponible sur ce système"
             else:
-                lien = LienBluetooth(int(self.config.get("proximite.canal", 5) or 5))
+                lien = (fabrique or LienBluetooth)(int(self.config.get("proximite.canal", 5) or 5))
                 self._brancher_salut(lien)
                 try:
                     await lien.start()
@@ -636,17 +640,18 @@ class ReseauMixin:
         Essaie chaque appareil Bluetooth connu du système ; ceux qui répondent
         par un salut NKUL deviennent des voisins (découverts ou correspondants).
         """
-        from ..network.proximite import LienSimule, appareils_systeme, ecrire_bt
+        from ..network.proximite import LienBluetooth, LienSimule, appareils_systeme, ecrire_bt
         lien = next((l for l in self.maillage.liens
-                     if l.actif and type(l).__name__ in ("LienBluetooth", "LienSimule")), None)
+                     if l.actif and isinstance(l, (LienBluetooth, LienSimule))), None)
         if lien is None:
             return {"erreur": "Bluetooth inactif : Réglages › Réseau › Bluetooth.", "appareils": 0,
                     "nkul": []}
         if isinstance(lien, LienSimule):
             appareils = LienSimule.appareils(lien.nom)
         else:
+            lister = getattr(self, "_appareils_bluetooth", None) or appareils_systeme
             appareils = await asyncio.get_running_loop().run_in_executor(
-                None, appareils_systeme, recherche_s)
+                None, lister, recherche_s)
             for appareil in appareils:
                 appareil["adresse"] = ecrire_bt(appareil["mac"], getattr(lien, "canal", 5))
         avant = {pid for pid, _a in self.maillage.voisins.items()}

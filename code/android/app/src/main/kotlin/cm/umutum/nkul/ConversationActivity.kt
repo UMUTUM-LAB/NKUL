@@ -245,6 +245,7 @@ class ConversationActivity : EcranNkul() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         if (pair.isNotEmpty()) {
+            menu.add(0, 6, 0, "Appeler").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             menu.add(0, 1, 0, "Vérifier l'identité")
             menu.add(0, 2, 1, "Messages éphémères")
             menu.add(0, 3, 2, "Renommer")
@@ -264,6 +265,16 @@ class ConversationActivity : EcranNkul() {
             }
             4 -> Noyau.async("bloquer", pair, fiche?.optBoolean("bloque") != true) { rafraichir() }
             5 -> inviter()
+            6 -> {
+                val c = fiche
+                when {
+                    c == null -> {}
+                    c.optBoolean("bloque") -> bulle("Ce correspondant est bloqué.")
+                    !c.optBoolean("authentifie") -> bulle("${c.optString("nom")} n'est pas encore authentifié : " +
+                        "un appel révèle votre adresse réseau, NKUL attend la poignée de main.")
+                    else -> AppelActivity.appeler(this, pair, c.optString("nom"))
+                }
+            }
             else -> return super.onOptionsItemSelected(item)
         }
         return true

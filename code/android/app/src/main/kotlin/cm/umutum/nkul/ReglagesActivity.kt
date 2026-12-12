@@ -17,6 +17,9 @@ class ReglagesActivity : EcranNkul() {
     private lateinit var racine: LinearLayout
     private lateinit var etatRelais: android.widget.TextView
     private lateinit var etatListe: android.widget.TextView
+    private lateinit var etatBt: android.widget.TextView
+    private lateinit var boutonBt: android.widget.Button
+    private var btSouhaite = false
 
     override fun construire() {
         title = "Réglages"
@@ -47,6 +50,19 @@ class ReglagesActivity : EcranNkul() {
                 val s = serveur.text.toString().trim()
                 if (s.isNotEmpty()) console("/relais serveur $s")
             }
+        ))
+
+        etatBt = sousTitre("…")
+        boutonBt = bouton("Activer le Bluetooth", principal = false) { basculerBluetooth() }
+        racine.ajouter(encadre(
+            titre("Bluetooth (sans Internet)"),
+            sousTitre("Échanger avec les appareils NKUL à portée (une dizaine de mètres), sans Wi-Fi ni " +
+                "réseau mobile. Les messages restent chiffrés de bout en bout, et le maillage les fait " +
+                "passer de proche en proche. NKUL essaie les appareils appairés au téléphone : appairez " +
+                "d'abord vos correspondants dans les réglages Bluetooth d'Android."),
+            etatBt,
+            boutonBt,
+            bouton("Chercher les voisins NKUL", principal = false) { chercherBluetooth() }
         ))
 
         etatListe = sousTitre("…")
@@ -88,6 +104,7 @@ class ReglagesActivity : EcranNkul() {
     }
 
     override fun rafraichir() {
+        majBluetooth()
         Noyau.async("commande", "/relais etat") { r -> etatRelais.text = if (r.ok()) r.optString("sortie") else r.erreur() }
         Noyau.async("reglage", "securite.liste_blanche") { r ->
             etatListe.text = when (r.optString("valeur")) {
@@ -129,6 +146,82 @@ class ReglagesActivity : EcranNkul() {
         }
     }
 
+    private fun majBluetooth() {
+        Noyau.async("bluetooth_etat") { r ->
+            if (!r.ok()) { etatBt.text = r.erreur(); return@async }
+            btSouhaite = r.optBoolean("souhaite")
+            val voisins = r.optJSONArray("voisins")?.objets() ?: emptyList()
+            etatBt.text = when {
+                !r.optBoolean("allume") && btSouhaite -> "Le Bluetooth du téléphone est éteint."
+                r.optBoolean("actif") -> "Actif · ${r.optInt("appairés")} appareil(s) appairé(s) · " +
+                    (if (voisins.isEmpty()) "aucun voisin NKUL pour l'instant"
+                    else "voisins : " + voisins.joinToString { it.optString("nom") })
+                btSouhaite -> "Demandé, mais pas encore ouvert."
+                else -> "Désactivé."
+            }
+            boutonBt.text = if (btSouhaite) "Désactiver le Bluetooth" else "Activer le Bluetooth"
+        }
+    }
+
+    private fun permissionsBluetooth(): Array<String> =
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN)
+        else emptyArray()
+
+    private fun basculerBluetooth() {
+        if (btSouhaite) {
+            Noyau.async("bluetooth_activer", false) { majBluetooth() }
+            return
+        }
+        val manquantes = permissionsBluetooth().filter {
+            checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (manquantes.isNotEmpty()) { requestPermissions(manquantes.toTypedArray(), DEMANDE_BT); return }
+        val bm = getSystemService(android.bluetooth.BluetoothManager::class.java)
+        if (bm?.adapter?.isEnabled != true) {
+            runCatching { startActivityForResult(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE), DEMANDE_BT) }
+                .onFailure { bulle("Allumez le Bluetooth dans les réglages du téléphone.") }
+            return
+        }
+        etatBt.text = "Ouverture du Bluetooth…"
+        Noyau.async("bluetooth_activer", true) { r ->
+            val rapport = r.optJSONObject("rapport")?.optString("bluetooth") ?: r.erreur()
+            bulle("Bluetooth : $rapport")
+            majBluetooth()
+        }
+    }
+
+    private fun chercherBluetooth() {
+        etatBt.text = "Recherche des voisins NKUL parmi les appareils appairés…"
+        Noyau.async("bluetooth_chercher") { r ->
+            val res = r.optJSONObject("resultat")
+            when {
+                !r.ok() -> bulle(r.erreur())
+                res?.has("erreur") == true -> bulle(res.optString("erreur"))
+                else -> {
+                    val trouves = res?.optJSONArray("nkul")?.objets() ?: emptyList()
+                    bulle("${res?.optInt("appareils") ?: 0} appareil(s) essayé(s) · " +
+                        (if (trouves.isEmpty()) "aucun NKUL à portée" else "NKUL : " + trouves.joinToString { it.optString("pair") }))
+                }
+            }
+            majBluetooth()
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, resultats: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, resultats)
+        if (code == DEMANDE_BT) {
+            if (resultats.isNotEmpty() && resultats.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) basculerBluetooth()
+            else bulle("Sans l'autorisation « Appareils à proximité », NKUL ne peut pas utiliser le Bluetooth.")
+        }
+    }
+
+    @Deprecated("API de l'Activity du cadre Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == DEMANDE_BT && resultCode == RESULT_OK) basculerBluetooth()
+    }
+
     private fun choisirListe() {
         val valeurs = arrayOf("off", "contacts", "approuves")
         val libelles = arrayOf("Tout le monde", "Mes correspondants", "Mes correspondants vérifiés")
@@ -136,6 +229,8 @@ class ReglagesActivity : EcranNkul() {
             console("/listeblanche ${valeurs[n]}")
         }.show()
     }
+
+    companion object { const val DEMANDE_BT = 61 }
 
     private fun batterie() {
         val pm = getSystemService(PowerManager::class.java)

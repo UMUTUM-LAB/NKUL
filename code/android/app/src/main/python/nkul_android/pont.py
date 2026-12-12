@@ -94,6 +94,8 @@ def _noter(nature: str, **donnees) -> None:
 
 def _resume(valeur):
     """Rend un argument d'événement transportable en JSON."""
+    if hasattr(valeur, "call_id") and hasattr(valeur, "sortant"):
+        return _fiche_appel(valeur)
     if hasattr(valeur, "peer_id") and hasattr(valeur, "label"):
         return {"peer_id": valeur.peer_id, "nom": valeur.label}
     if hasattr(valeur, "group_id"):
@@ -117,7 +119,10 @@ EVENEMENTS_SUIVIS = (
     "peer.discovered", "peer.authenticated", "peer.auth_failed", "peer.etat", "peer.efface",
     "conversation.ephemere", "transfer.offered", "transfer.accepted", "transfer.progress",
     "transfer.finished", "transfer.rejected", "relais.etat", "config.modifiee",
-    "identite.dupliquee", "security.rejected", "call.incoming",
+    "identite.dupliquee", "security.rejected",
+    "call.incoming", "call.outgoing", "call.active", "call.ended", "call.state",
+    "call.rejected", "call.progress", "call.refused_untrusted", "call.micro_muet",
+    "proximite.rapport", "maillage.voisin",
 )
 
 
@@ -197,6 +202,19 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
             if part >= _PART_RESEAU and noyau is not None:
                 rendre_la_main(noyau)
 
+        def preparer_android(noyau_pret) -> None:
+            # Micro et haut-parleur d'Android ; leur traitement de la voix
+            # (annulation d'écho, réduction de bruit) remplace celui du noyau.
+            from . import audio, bluetooth
+            audio.brancher(noyau_pret)
+            bluetooth.brancher(noyau_pret)
+            for cle, valeur in (("calls.annulation_echo", False), ("calls.reduction_bruit", False),
+                                ("calls.gain_automatique", False)):
+                try:
+                    noyau_pret.config.set(cle, valeur)
+                except Exception:  # noqa: BLE001
+                    pass
+
         async def demarrer():
             rapport = await noyau.boot(phrase, progression=progression)
             rendre_la_main(noyau)
@@ -207,6 +225,7 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
         try:
             from nkul.core.kernel import Kernel
             noyau = Kernel(_config(d, alias, port), d)
+            preparer_android(noyau)
             tache = boucle.create_task(demarrer())
             _etat["demarrage"] = tache
             while not pret.is_set() and not tache.done():
@@ -782,3 +801,192 @@ class _Console:
 
     def append(self, texte, *_a, **_k) -> None:
         self.tampon.append(str(texte))
+
+
+# ------------------------------------------------------------------ appels
+
+def _fiche_appel(session) -> dict:
+    etat = getattr(session, "state", None)
+    pair = None
+    try:
+        pair = _noyau().registry.get(session.peer_id)
+    except Exception:  # noqa: BLE001
+        pass
+    media = getattr(session, "media", None) or {}
+    voix = media.get("audio") if isinstance(media, dict) else None
+    return {"call_id": session.call_id, "peer_id": session.peer_id,
+            "nom": getattr(pair, "label", "") if pair else "",
+            "sortant": bool(session.sortant), "video": bool(getattr(session, "video", False)),
+            "etat": getattr(etat, "value", str(etat)), "actif": bool(getattr(session, "actif", False)),
+            "etape": getattr(session, "etape", ""),
+            "cree_a": getattr(session, "cree_a", None), "muet": bool(getattr(voix, "muet", False))}
+
+
+@_protege
+def appeler(peer_id: str) -> str:
+    """Propose un appel vocal. Le micro s'ouvrira quand l'appel sera accepté."""
+    r = _executer(_noyau().place_call(peer_id, False), 30)
+    return _ok(appel=_resume(r))
+
+
+@_protege
+def repondre_appel(call_id: str, accepter: bool) -> str:
+    r = _executer(_noyau().answer_call(call_id, bool(accepter)), 30)
+    return _ok(reponse=_resume(r))
+
+
+@_protege
+def raccrocher(call_id: str = "") -> str:
+    n = _executer(_noyau().end_call(call_id or None), 15)
+    return _ok(termines=n)
+
+
+@_protege
+def appel_en_cours() -> str:
+    """L'appel qui sonne ou qui est actif, s'il y en a un."""
+    k = _noyau()
+
+    def lire():
+        sessions = list(getattr(k, "calls", {}).values())
+        sessions.sort(key=lambda x: (not getattr(x, "actif", False), -(getattr(x, "cree_a", 0) or 0)))
+        return _fiche_appel(sessions[0]) if sessions else None
+    return _ok(appel=_dans_boucle(lire))
+
+
+@_protege
+def appel_muet(oui: bool) -> str:
+    k = _noyau()
+
+    def faire():
+        session = k.active_call()
+        voix = (getattr(session, "media", None) or {}).get("audio") if session else None
+        if voix is None:
+            return False
+        voix.muet = bool(oui)
+        return True
+    return _ok() if _dans_boucle(faire) else _err("Aucun appel actif.")
+
+
+@_protege
+def historique_appels(peer_id: str = "", limite: int = 50) -> str:
+    k = _noyau()
+    return _ok(appels=_resume(_dans_boucle(k.historique_appels, peer_id or None, int(limite))))
+
+
+# Ces deux fonctions sont appelées 50 fois par seconde par le moteur audio
+# Kotlin : pas de JSON, pas de boucle asyncio, des octets bruts.
+
+def audio_micro(trame) -> None:
+    from . import audio
+    audio.SOURCE.pousser(bytes(trame))
+
+
+def audio_son(n: int) -> bytes:
+    from . import audio
+    try:
+        return audio.SORTIE.tirer(int(n))
+    except Exception:  # noqa: BLE001
+        return b"\x00" * int(n)
+
+
+def audio_actif() -> bool:
+    from . import audio
+    return audio.SOURCE.actif or audio.SORTIE.actif
+
+
+# ------------------------------------------------------------------ Bluetooth
+
+def _lien_bt(k):
+    from nkul.core.network.proximite import LienBluetooth as Base
+    return next((l for l in k.maillage.liens if isinstance(l, Base) and l.actif), None)
+
+
+@_protege
+def bluetooth_etat() -> str:
+    from . import bluetooth
+    k = _noyau()
+
+    def lire():
+        lien = _lien_bt(k)
+        voisins = []
+        for pid, adresse in list(k.maillage.voisins.items()):
+            if not str(adresse).startswith("bt://"):
+                continue
+            p = k.registry.get(pid)
+            voisins.append({"peer_id": pid, "nom": p.label if p else pid[:12], "adresse": adresse,
+                            "connecte": bool(lien and lien.is_connected(adresse))})
+        return {"souhaite": bool(k.config.get("proximite.bluetooth", False)),
+                "actif": lien is not None, "voisins": voisins,
+                "stats": dict(getattr(lien, "stats", {}) or {})}
+    etat = _dans_boucle(lire)
+    etat["allume"] = bluetooth.disponible()
+    etat["appairés"] = len(bluetooth.appareils())
+    return _ok(**etat)
+
+
+@_protege
+def bluetooth_activer(oui: bool) -> str:
+    k = _noyau()
+
+    async def faire():
+        k.config.set("proximite.bluetooth", bool(oui))
+        _sauver_config(k)
+        if oui:
+            return await k.demarrer_proximite()
+        lien = _lien_bt(k)
+        if lien is not None:
+            await lien.stop()
+            if lien in k.maillage.liens:
+                k.maillage.liens.remove(lien)
+        return {"bluetooth": "arrêté"}
+    return _ok(rapport=_resume(_executer(faire(), 30)))
+
+
+@_protege
+def bluetooth_chercher() -> str:
+    r = _executer(_noyau().decouvrir_bluetooth(), 120)
+    return _ok(resultat=_resume(r))
+
+
+# ------------------------------------------------------------------ à proximité
+
+_SOURCES = {"lan": "Wi-Fi local", "dht": "Annuaire réparti", "ipfs": "Annuaire IPFS",
+            "rendez-vous": "Rendez-vous", "manuel": "Ajouté à la main", "entrant": "Vous a contacté"}
+
+
+@_protege
+def proximite() -> str:
+    """Les nœuds NKUL joignables en ce moment, et par quel moyen."""
+    k = _noyau()
+
+    def lire():
+        non_lus = dict(k.messages.unread_summary())
+        voisins_bt = {pid: a for pid, a in k.maillage.voisins.items()} if hasattr(k, "maillage") else {}
+        liste = []
+        for p in k.registry.all():
+            if getattr(p, "etat", "") or p.blocked:
+                continue
+            par_bt = p.peer_id in voisins_bt or str(p.endpoint or "").startswith("bt://")
+            if not (p.is_alive() or par_bt):
+                continue
+            f = _fiche(k, p, non_lus)
+            f["source"] = "Bluetooth" if par_bt else _SOURCES.get(p.source, p.source)
+            f["adresse"] = voisins_bt.get(p.peer_id) or p.endpoint or ""
+            liste.append(f)
+        liste.sort(key=lambda f: (f["source"] != "Wi-Fi local", f["source"] != "Bluetooth", f["nom"].lower()))
+        return liste
+    return _ok(noeuds=_dans_boucle(lire))
+
+
+@_protege
+def rechercher() -> str:
+    """Annonce immédiate sur le réseau local (et recherche Bluetooth si active)."""
+    k = _noyau()
+
+    async def lancer():
+        asyncio.ensure_future(k._rafale_annonces())
+        if _lien_bt(k) is not None:
+            asyncio.ensure_future(k.decouvrir_bluetooth())
+        return True
+    _executer(lancer(), 10)
+    return _ok()

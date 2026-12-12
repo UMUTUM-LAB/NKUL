@@ -29,6 +29,99 @@ def _log(etape: str, verdict: str, sortie) -> None:
     print(ligne, flush=True)
 
 
+def _ton(frequence: int, n: int = 320, amplitude: int = 8000) -> bytes:
+    import math
+    import struct
+    return b"".join(struct.pack("<h", int(amplitude * math.sin(2 * math.pi * frequence * i / 16000)))
+                    for i in range(n))
+
+
+def _fort(pcm: bytes) -> bool:
+    import struct
+    if len(pcm) < 2:
+        return False
+    ech = struct.unpack(f"<{len(pcm) // 2}h", pcm[: len(pcm) // 2 * 2])
+    return max(abs(e) for e in ech) > 1000
+
+
+def _eprouver_appel(pont, j, bk, beta, beta_f, beta_id) -> str:
+    import threading
+
+    class Source:
+        peripherique = "essai"
+
+        def __init__(self):
+            self.rappel = None
+
+        def demarrer(self, rappel):
+            self.rappel = rappel
+            ton = _ton(660)
+
+            def pousser():
+                while self.rappel is not None:
+                    self.rappel(ton)
+                    time.sleep(0.02)
+            threading.Thread(target=pousser, daemon=True).start()
+
+        def arreter(self):
+            self.rappel = None
+
+    class Sortie:
+        peripherique = "essai"
+
+        def __init__(self):
+            self.fournir, self.fortes = None, 0
+
+        def demarrer(self, fournir):
+            self.fournir = fournir
+
+            def tirer():
+                while self.fournir is not None:
+                    if _fort(self.fournir(640)):
+                        self.fortes += 1
+                    time.sleep(0.02)
+            threading.Thread(target=tirer, daemon=True).start()
+
+        def arreter(self):
+            self.fournir = None
+
+    sortie_beta = Sortie()
+    bk._source_micro, bk._sortie_son, bk._sonder_micros = Source(), sortie_beta, (lambda: [])
+
+    def decrocher(peer=None, session=None, **_):
+        import asyncio
+        asyncio.ensure_future(bk.answer_call(session.call_id, True))
+    beta_f(lambda: bk.bus.subscribe("call.incoming", decrocher))
+
+    r = j(pont.appeler(beta_id))
+    if not r.get("ok"):
+        return f"échec {r.get('erreur')}"
+    actif = None
+    for _ in range(40):
+        a = j(pont.appel_en_cours()).get("appel")
+        if a and a.get("actif"):
+            actif = a
+            break
+        time.sleep(0.25)
+    if actif is None:
+        j(pont.raccrocher(""))
+        return "échec (jamais actif)"
+
+    # Le « moteur Kotlin » d'Alpha : 3 s de voix envoyée et de son reçu
+    ton, entendues = _ton(440), 0
+    for _ in range(150):
+        pont.audio_micro(ton)
+        if _fort(pont.audio_son(640)):
+            entendues += 1
+        time.sleep(0.02)
+    j(pont.raccrocher(actif["call_id"]))
+    time.sleep(0.5)
+    fini = not (j(pont.appel_en_cours()).get("appel") or {}).get("actif")
+    if entendues > 10 and sortie_beta.fortes > 10 and fini:
+        return f"ok (Alpha entend {entendues} trames, Bêta {sortie_beta.fortes})"
+    return f"échec (Alpha entend {entendues}, Bêta {sortie_beta.fortes}, raccroché {fini})"
+
+
 def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
     """Rend le relevé complet (une ligne par étape) ; « AUTOTEST fin » à la fin."""
     sortie: list[str] = []
@@ -165,6 +258,11 @@ def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
         # 12. Carte en image (Pillow)
         r = j(pont.carte(str(base / "carte.png")))
         _log("carte_image", "ok" if r.get("image") else "texte seul (Pillow absent)", sortie)
+
+        # 13. Appel vocal : Alpha appelle, Bêta décroche, la voix passe dans
+        # les deux sens. Le micro et le haut-parleur d'Alpha sont alimentés
+        # par la passerelle, comme le fait le moteur audio Kotlin.
+        _log("appel", _eprouver_appel(pont, j, bk, beta, beta_f, beta_id), sortie)
     except Exception as e:  # noqa: BLE001
         import traceback
         _log("exception", f"{e.__class__.__name__}: {e} | {traceback.format_exc(limit=3)!r}", sortie)
