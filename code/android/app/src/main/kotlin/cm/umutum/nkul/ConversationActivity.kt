@@ -240,7 +240,7 @@ class ConversationActivity : EcranNkul() {
         val t = ev.optString("type")
         val concerne = ev.optString("peer_id").let { it.isEmpty() || it == pair } || groupe.isNotEmpty()
         if (concerne && (t.startsWith("message.") || t.startsWith("transfer.") || t.startsWith("peer.") ||
-                t.startsWith("group.") || t == "conversation.ephemere" || t == "messages.expires")) rafraichir()
+                t.startsWith("group.") || t == "conversation.ephemere" || t == "messages.expires")) bientot()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

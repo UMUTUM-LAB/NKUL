@@ -30,7 +30,7 @@ class VerificationActivity : EcranNkul() {
     }
 
     override fun evenement(ev: JSONObject) {
-        if (ev.optString("type") == "peer.authenticated") rafraichir()
+        if (ev.optString("type") == "peer.authenticated") bientot()
     }
 
     private fun afficher(r: JSONObject) {

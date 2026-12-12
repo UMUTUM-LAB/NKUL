@@ -66,6 +66,7 @@ class ReglagesActivity : EcranNkul() {
 
         racine.ajouter(encadre(
             titre("Sécurité"),
+            boutonEmpreinte(),
             bouton("Verrouiller maintenant", principal = false) {
                 Noyau.async("verrouiller") { r -> bulle(if (r.ok()) "Clé verrouillée en mémoire." else r.erreur()) }
             },
@@ -101,6 +102,30 @@ class ReglagesActivity : EcranNkul() {
         Noyau.async("commande", ligne) { r ->
             bulle(if (r.ok()) r.optString("sortie").ifBlank { "Fait." }.take(300) else r.erreur())
             rafraichir()
+        }
+    }
+
+    private fun boutonEmpreinte(): android.view.View {
+        if (!Empreinte.disponible(this) && !Empreinte.active(this))
+            return sousTitre("Empreinte : aucune empreinte enregistrée sur ce téléphone (ou Android antérieur à 10).")
+        val actif = Empreinte.active(this)
+        return bouton(if (actif) "Désactiver le déverrouillage par empreinte" else "Activer le déverrouillage par empreinte",
+            principal = false) {
+            if (actif) {
+                Empreinte.desactiver(this)
+                bulle("Empreinte désactivée : la phrase secrète sera demandée.")
+                recreate()
+            } else {
+                demanderTexte("Activer l'empreinte", "Votre phrase secrète") { phrase ->
+                    Noyau.async("verifier_phrase", phrase) { r ->
+                        if (!r.ok()) { bulle(r.erreur()); return@async }
+                        Empreinte.activer(this, phrase) { ok, raison ->
+                            bulle(if (ok) "Empreinte activée." else raison ?: "Empreinte non activée.")
+                            recreate()
+                        }
+                    }
+                }
+            }
         }
     }
 

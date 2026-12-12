@@ -13,8 +13,12 @@ plugins {
 val noyauSource = rootProject.file("../nkul/nkul")
 val versionNoyau: String = Regex("__version__\\s*=\\s*\"([^\"]+)\"")
     .find(File(noyauSource, "__init__.py").readText())?.groupValues?.get(1) ?: "0.0.0"
+// Révision de l'application Android pour une même version du noyau : à
+// augmenter à chaque APK publié, pour qu'Android accepte la mise à jour.
+val revisionAndroid = 2
 val versionCodeCalcule: Int = versionNoyau.split(".").map { it.toIntOrNull() ?: 0 }
     .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
+    .let { it * 100 + revisionAndroid }
 
 android {
     namespace = "cm.umutum.nkul"
@@ -25,7 +29,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = versionCodeCalcule
-        versionName = versionNoyau
+        versionName = "$versionNoyau-a$revisionAndroid"
         ndk {
             // Téléphones (arm64) et émulateurs (x86_64)
             abiFilters += listOf("arm64-v8a", "x86_64")

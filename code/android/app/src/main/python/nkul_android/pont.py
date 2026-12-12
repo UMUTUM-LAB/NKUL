@@ -30,7 +30,7 @@ DELAI_S = 30.0
 
 _etat = {
     "boucle": None, "fil": None, "noyau": None, "dossier": None,
-    "registre": None, "console": None, "rapport": None,
+    "registre": None, "console": None, "rapport": None, "demarrage": None,
 }
 _evenements: collections.deque = collections.deque(maxlen=500)
 _seq = [0]
@@ -162,6 +162,11 @@ def etat(dossier: str) -> str:
                version_pont=VERSION_PONT)
 
 
+# Étape du démarrage à partir de laquelle seul le réseau reste à amorcer
+# (« Amorçage de l'annuaire distribué », 84 %) : l'écran n'attend pas au-delà.
+_PART_RESEAU = 84
+
+
 @_protege
 def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
     """Démarre le nœud (crée l'identité au premier appel). Rend l'identité."""
@@ -176,26 +181,55 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
         boucle = asyncio.new_event_loop()
         asyncio.set_event_loop(boucle)
         _etat["boucle"] = boucle
+        noyau = None
+
+        def rendre_la_main(noyau_pret) -> None:
+            # Base, correspondants et transport sont prêts : l'écran peut
+            # s'ouvrir. L'adresse publique et l'annuaire réparti s'amorcent
+            # ensuite sans faire attendre (plusieurs secondes sur mobile).
+            if not pret.is_set():
+                _etat["noyau"], _etat["dossier"] = noyau_pret, d
+                _abonner(noyau_pret)
+                resultat["ok"] = True
+                pret.set()
+
+        def progression(texte, part) -> None:
+            if part >= _PART_RESEAU and noyau is not None:
+                rendre_la_main(noyau)
+
+        async def demarrer():
+            rapport = await noyau.boot(phrase, progression=progression)
+            rendre_la_main(noyau)
+            await noyau.start_background()
+            _etat["rapport"] = rapport
+            _noter("noeud.reseau", avertissements=len(rapport.get("warnings", [])))
+
         try:
             from nkul.core.kernel import Kernel
             noyau = Kernel(_config(d, alias, port), d)
-            rapport = boucle.run_until_complete(noyau.boot(phrase))
-            boucle.run_until_complete(noyau.start_background())
-            _etat["noyau"], _etat["rapport"], _etat["dossier"] = noyau, rapport, d
-            _abonner(noyau)
-            resultat["ok"] = True
+            tache = boucle.create_task(demarrer())
+            _etat["demarrage"] = tache
+            while not pret.is_set() and not tache.done():
+                boucle.run_until_complete(asyncio.sleep(0.05))
+            if tache.done() and tache.exception() is not None:
+                raise tache.exception()
         except Exception as e:  # noqa: BLE001
             resultat["erreur"] = _message_ouverture(e)
-            if "noyau" in locals():
+            if noyau is not None:
                 try:
                     boucle.run_until_complete(noyau.shutdown())
                 except Exception:  # noqa: BLE001
                     pass
             _etat["boucle"] = None
+            _etat["noyau"] = None
             pret.set()
             boucle.close()
             return
-        pret.set()
+
+        def fin_du_demarrage(t) -> None:
+            if not t.cancelled() and t.exception() is not None:
+                _noter("noeud.erreur", message=_message_ouverture(t.exception()))
+        tache.add_done_callback(fin_du_demarrage)
         boucle.run_forever()
 
     t = threading.Thread(target=fil, name="nkul-noyau", daemon=True)
@@ -224,11 +258,38 @@ def fermer() -> str:
     if noyau is None:
         return _ok()
     try:
+        tache = _etat.get("demarrage")
+        if tache is not None and not tache.done():
+            # L'annuaire s'amorçait encore : on le laisse finir (quelques
+            # secondes au plus), puis on l'interrompt s'il traîne.
+            async def attendre():
+                await asyncio.wait({tache}, timeout=12)
+                if not tache.done():
+                    tache.cancel()
+                    await asyncio.gather(tache, return_exceptions=True)
+            _executer(attendre(), 20)
         _executer(noyau.shutdown(), 20)
     finally:
         boucle.call_soon_threadsafe(boucle.stop)
-        for cle in ("noyau", "boucle", "fil", "rapport", "registre", "console"):
+        for cle in ("noyau", "boucle", "fil", "rapport", "registre", "console", "demarrage"):
             _etat[cle] = None
+    return _ok()
+
+
+@_protege
+def verifier_phrase(phrase: str) -> str:
+    """La phrase ouvre-t-elle bien la clé d'identité ? (avant d'activer l'empreinte)"""
+    k = _noyau()
+    from nkul.core.crypto.identity import Identity
+    from nkul.core.crypto.keystore import KeyStore
+    keystore = KeyStore(k.data_dir / k.config.get("node.salt_file", "keystore.salt"))
+    keyfile = k.data_dir / k.config.get("node.identity_file", "identity.key")
+    if not keyfile.exists():
+        return _err("Clé d'identité introuvable.")
+    try:
+        Identity.load_or_create(keyfile, phrase, keystore)
+    except Exception:  # noqa: BLE001
+        return _err("Phrase secrète incorrecte.")
     return _ok()
 
 

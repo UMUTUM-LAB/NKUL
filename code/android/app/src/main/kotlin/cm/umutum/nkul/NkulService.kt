@@ -50,7 +50,24 @@ class NkulService : Service() {
         Noyau.abonner(surEvenement)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Relancé par Android après la fermeture du processus : le nœud est
+        // fermé (la phrase secrète n'est jamais gardée). On le dit, et l'on
+        // ne prétend pas écouter.
+        if (!Noyau.ouvert) {
+            val n = Notification.Builder(this, CANAL_MESSAGES)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle("NKUL est verrouillé")
+                .setContentText("Android a fermé NKUL. Touchez pour le rouvrir et recevoir vos messages.")
+                .setContentIntent(ouvrirAppli(this, null))
+                .setAutoCancel(true)
+                .build()
+            runCatching { getSystemService(NotificationManager::class.java).notify(2, n) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         Noyau.desabonner(surEvenement)

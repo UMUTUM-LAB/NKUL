@@ -23,7 +23,9 @@ import java.util.concurrent.Executors
 object Noyau {
     private lateinit var appli: Context
     private var pont: PyObject? = null
-    private val travailleurs = Executors.newCachedThreadPool()
+    // Quatre fils suffisent : les appels attendent la boucle du noyau, en
+    // multiplier ne ferait que charger le téléphone.
+    private val travailleurs = Executors.newFixedThreadPool(4)
     private val principal = Handler(Looper.getMainLooper())
 
     /** Écrans abonnés aux événements du noyau. */
@@ -38,6 +40,7 @@ object Noyau {
     @Volatile var ouvert = false
         private set
 
+    @Synchronized
     fun demarrer(ctx: Context) {
         if (::appli.isInitialized && pont != null) return
         appli = ctx.applicationContext
@@ -95,7 +98,9 @@ object Noyau {
                         principal.post { copie.forEach { runCatching { it(ev) } } }
                     }
                 }
-                try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+                // Écran allumé : chaque seconde ; en arrière-plan : toutes les 3 s.
+                val pause = if (ecransVisibles > 0) 1000L else 3000L
+                try { Thread.sleep(pause) } catch (_: InterruptedException) { break }
             }
         }, "nkul-releve").apply { isDaemon = true }.start()
     }

@@ -106,7 +106,7 @@ class DiscussionsActivity : EcranNkul() {
     override fun evenement(ev: JSONObject) {
         val t = ev.optString("type")
         if (t.startsWith("message.") || t.startsWith("peer.") || t.startsWith("group.") ||
-            t == "conversation.ephemere" || t == "messages.expires") rafraichir()
+            t == "conversation.ephemere" || t == "messages.expires") bientot()
     }
 
     private fun ouvrir(e: JSONObject) {

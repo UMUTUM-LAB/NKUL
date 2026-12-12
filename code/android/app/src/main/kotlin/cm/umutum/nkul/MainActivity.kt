@@ -3,6 +3,9 @@ package cm.umutum.nkul
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -27,20 +30,38 @@ class MainActivity : Activity() {
     private lateinit var attente: LinearLayout
     private lateinit var message: TextView
 
+    private var existe = false
+
     override fun onCreate(etat: Bundle?) {
         super.onCreate(etat)
-        Noyau.demarrer(this)
         NkulService.creerCanaux(this)
-
-        if (intent.getBooleanExtra("autotest", false) && estVersionEssai()) {
-            lancerEpreuve()
-            return
-        }
         if (Noyau.ouvert) {
             entrer()
             return
         }
-        construire()
+        // Python démarre hors du fil de l'écran : au premier lancement, il
+        // décompresse sa bibliothèque, ce qui prend quelques secondes.
+        val accueil = colonne(14, 24).apply { gravity = Gravity.CENTER; setBackgroundColor(couleur(R.color.panneau)) }
+        accueil.addView(ImageView(this).apply { setImageResource(R.mipmap.ic_launcher) },
+            LinearLayout.LayoutParams(dp(84), dp(84)))
+        accueil.ajouter(ProgressBar(this), WRAP)
+        accueil.ajouter(sousTitre("Préparation de NKUL…").apply { gravity = Gravity.CENTER })
+        setContentView(accueil)
+        Noyau.fond {
+            Noyau.demarrer(this)
+            val e = Noyau.appel("etat", Noyau.dossier)
+            Noyau.ecran {
+                if (isFinishing) return@ecran
+                if (intent.getBooleanExtra("autotest", false) && estVersionEssai()) { lancerEpreuve(); return@ecran }
+                if (Noyau.ouvert || e.optBoolean("ouvert")) { Noyau.noterOuvert(true); entrer(); return@ecran }
+                existe = e.optBoolean("initialise")
+                construire()
+                if (existe && Empreinte.active(this)) parEmpreinte() else demanderNotifications()
+            }
+        }
+    }
+
+    private fun demanderNotifications() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
@@ -67,10 +88,21 @@ class MainActivity : Activity() {
             .apply { gravity = Gravity.CENTER })
         racine.ajouter(entete)
 
+        NkulAppli.incident(this)?.let { rapport ->
+            racine.ajouter(encadre(
+                texte("NKUL a été fermé anormalement la dernière fois", 14.5f, R.color.attente, gras = true),
+                texte(rapport.lineSequence().first(), 13.5f),
+                bouton("Copier le rapport complet", principal = false) {
+                    getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText("Rapport NKUL", rapport))
+                    bulle("Rapport copié : vous pouvez le transmettre.")
+                }
+            ))
+        }
+
         message = texte("", 14f, R.color.danger)
         message.visibility = TextView.GONE
 
-        val existe = Noyau.appel("etat", Noyau.dossier).optBoolean("initialise")
         if (existe) construireDeverrouillage() else construireCreation()
 
         racine.ajouter(message)
@@ -91,12 +123,14 @@ class MainActivity : Activity() {
         phrase.imeOptions = EditorInfo.IME_ACTION_DONE
         val valider = { ouvrir(phrase.text.toString(), "") }
         phrase.setOnEditorActionListener { _, _, _ -> valider(); true }
-        racine.ajouter(encadre(
+        val cadre = encadre(
             titre("Déverrouiller"),
             sousTitre("Votre clé est chiffrée sur ce téléphone par votre phrase secrète."),
             phrase,
             bouton("Ouvrir NKUL") { valider() }
-        ))
+        )
+        if (Empreinte.active(this)) cadre.ajouter(bouton("Utiliser l'empreinte", principal = false) { parEmpreinte() })
+        racine.ajouter(cadre)
     }
 
     private fun construireCreation() {
@@ -127,7 +161,16 @@ class MainActivity : Activity() {
         message.visibility = TextView.VISIBLE
     }
 
-    private fun ouvrir(phrase: String, nom: String) {
+    private fun parEmpreinte() {
+        Empreinte.deverrouiller(this) { phrase, raison ->
+            when {
+                phrase != null -> ouvrir(phrase, "", parEmpreinte = true)
+                raison != null -> montrer(raison)
+            }
+        }
+    }
+
+    private fun ouvrir(phrase: String, nom: String, parEmpreinte: Boolean = false) {
         if (phrase.isEmpty()) { montrer("Saisissez votre phrase secrète."); return }
         message.visibility = TextView.GONE
         attente.visibility = LinearLayout.VISIBLE
@@ -136,9 +179,27 @@ class MainActivity : Activity() {
             if (r.ok()) {
                 Noyau.noterOuvert(true)
                 NkulService.demarrer(this)
-                entrer()
+                if (!parEmpreinte) proposerEmpreinte(phrase) else entrer()
             } else montrer(r.erreur())
         }
+    }
+
+    /** Une fois, après une ouverture par la phrase : proposer l'empreinte. */
+    private fun proposerEmpreinte(phrase: String) {
+        if (Empreinte.active(this) || Empreinte.refusee(this) || !Empreinte.disponible(this)) { entrer(); return }
+        AlertDialog.Builder(this)
+            .setTitle("Déverrouiller par empreinte ?")
+            .setMessage("Votre phrase secrète sera gardée chiffrée par le coffre matériel du téléphone, " +
+                "et ne s'ouvrira qu'avec votre empreinte. Vous pourrez désactiver cela dans les Réglages.")
+            .setPositiveButton("Activer") { _, _ ->
+                Empreinte.activer(this, phrase) { ok, raison ->
+                    bulle(if (ok) "Empreinte activée." else raison ?: "Empreinte non activée.")
+                    entrer()
+                }
+            }
+            .setNegativeButton("Non merci") { _, _ -> Empreinte.noterRefus(this); entrer() }
+            .setOnCancelListener { entrer() }
+            .show()
     }
 
     private fun entrer() {

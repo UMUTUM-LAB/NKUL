@@ -134,7 +134,7 @@ fun Context.confirmer(titre: String, message: String, oui: String = "Confirmer",
 }
 
 fun Context.demanderTexte(titre: String, indice: String, valeur: String = "", action: (String) -> Unit) {
-    val c = champ(indice, valeur)
+    val c = champ(indice, valeur, secret = indice.contains("phrase", ignoreCase = true))
     val cadre = colonne(marge = 20).ajouter(c)
     AlertDialog.Builder(this).setTitle(titre).setView(cadre)
         .setPositiveButton("Valider") { _, _ -> action(c.text.toString()) }
@@ -181,10 +181,20 @@ fun dureeLibelle(s: Int): String = when {
  */
 abstract class EcranNkul : Activity() {
     private val surEvenement: (JSONObject) -> Unit = { evenement(it) }
+    private val minuterie = android.os.Handler(android.os.Looper.getMainLooper())
+    private val rafraichissement = Runnable { if (Noyau.ouvert && !isFinishing) rafraichir() }
+
+    /**
+     * Les événements arrivent parfois en rafale (accusés, découverte…) :
+     * on regroupe, et l'écran n'est redessiné qu'une fois.
+     */
+    fun bientot() {
+        minuterie.removeCallbacks(rafraichissement)
+        minuterie.postDelayed(rafraichissement, 350)
+    }
 
     override fun onCreate(etat: Bundle?) {
         super.onCreate(etat)
-        Noyau.demarrer(this)
         if (!Noyau.ouvert) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             finish()
@@ -208,6 +218,7 @@ abstract class EcranNkul : Activity() {
     override fun onPause() {
         Noyau.ecransVisibles--
         Noyau.desabonner(surEvenement)
+        minuterie.removeCallbacks(rafraichissement)
         super.onPause()
     }
 
