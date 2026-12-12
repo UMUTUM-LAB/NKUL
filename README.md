@@ -49,7 +49,7 @@ python console.py      # interface console
 | **Identité** | Ed25519 générée sur votre machine ; aucune inscription, aucun numéro |
 | **Chiffrement** | X25519 + XSalsa20-Poly1305 de bout en bout, confidentialité persistante, expéditeur scellé |
 | **Anonymat** | Routage en oignon interne, brassage, trafic de couverture, adresse cachée par relais ; Tor en option |
-| **Messages** | Remis même hors ligne, vocaux, vidéo, éphémères, réponses, réactions ; plusieurs fichiers à la fois |
+| **Messages** | Remis même hors ligne, accusés de lecture, vocaux, vidéo, éphémères ; plusieurs fichiers à la fois |
 | **Appels** | Audio et vidéo directs, qualité qui s'adapte ; voix naturelle, seulement amplifiée |
 | **Groupes** | Sans administrateur ; l'appartenance découle d'une clé partagée |
 | **Sans Internet** | Réseau local, maillage Bluetooth, Wi-Fi sans routeur, **radio LoRa avec passerelle automatique** |
@@ -67,6 +67,7 @@ python console.py      # interface console
 | `code/noyau - interface/` | Archive de chaque version livrée (`NKUL_v…_complet.zip`), de la 16.2 à la 17.17.3 |
 | `analyse/docx/mode_emploi/<version>/` | Mode d'emploi (Word et PDF), par version |
 | `analyse/docx/rapport/<version>/` | Rapport de tests et rapport de test d'intrusion, par version |
+| `analyse/docx/formation/<version>/` | Livre de formation : modules, travaux pratiques, cas réels, exercices corrigés |
 | `analyse/docx/guide_relais/<version>/` | Guide des relais LoRa solaires (matériel, montage, passerelle) |
 | `analyse/docx/dossier_conception/` | Dossier de conception et documentation technique (UML) |
 | `analyse/docx/présantation/` | Présentation du projet (PowerPoint et PDF) |
@@ -78,6 +79,7 @@ Documents de la version courante :
 
 * [Mode d'emploi 17.17.3](analyse/docx/mode_emploi/17.17.3/NKUL_Mode_Emploi.pdf)
 * [Rapport de tests 17.17.3](analyse/docx/rapport/17.17.3/NKUL_Rapport_Tests.pdf) · [Rapport de test d'intrusion 17.17.3](analyse/docx/rapport/17.17.3/NKUL_Rapport_Pentest.pdf)
+* [Livre de formation — Maîtriser la messagerie souveraine](analyse/docx/formation/1.0/NKUL_Livre_Formation.pdf)
 * [Guide des relais LoRa solaires 2.0](analyse/docx/guide_relais/2.0/NKUL_Guide_Relais_Solaires.pdf)
 * [Dossier de conception 17.17.3](analyse/docx/dossier_conception/003/NKUL_Dossier_Conception_UML.pdf)
 * [Présentation 17.17.3](analyse/docx/présantation/003/NKUL_Presentation.pdf)
