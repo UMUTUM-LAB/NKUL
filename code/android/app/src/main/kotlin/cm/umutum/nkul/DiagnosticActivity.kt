@@ -72,7 +72,9 @@ class DiagnosticActivity : Activity() {
             val b = StringBuilder()
             val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()
             b.append("NKUL $version — ${quand(System.currentTimeMillis())}\n")
-            b.append("Téléphone : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n\n")
+            b.append("Téléphone : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+            val page = runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrDefault(-1L)
+            b.append("Taille de page mémoire : ${page / 1024} Ko · ABI ${Build.SUPPORTED_ABIS.joinToString()}\n\n")
 
             // Processus : depuis quand, combien de processeur, combien de mémoire
             val vie = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
@@ -103,11 +105,20 @@ class DiagnosticActivity : Activity() {
             // Arrêts précédents, tels qu'Android les a enregistrés
             if (Build.VERSION.SDK_INT >= 30) {
                 b.append("== Derniers arrêts (Android) ==\n")
-                runCatching { am.getHistoricalProcessExitReasons(null, 0, 8) }.getOrNull()?.forEach { e ->
+                val arrets = runCatching { am.getHistoricalProcessExitReasons(null, 0, 8) }.getOrNull() ?: emptyList()
+                arrets.forEach { e ->
                     b.append("${quand(e.timestamp)} · ${raison(e.reason)} · importance ${e.importance} · " +
                         "PSS ${e.pss / 1024} Mo${e.description?.let { " · $it" } ?: ""}\n")
                 }
                 b.append("\n")
+                // Trace du dernier plantage natif (« tombstone ») : on en garde
+                // les chaînes lisibles — fil, signal, bibliothèques, fonctions.
+                arrets.firstOrNull { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }?.let { e ->
+                    b.append("== Trace du plantage natif du ${quand(e.timestamp)} ==\n")
+                    b.append(runCatching { chainesLisibles(e.traceInputStream?.use { it.readBytes() }) }
+                        .getOrElse { "trace illisible : ${it.message}" })
+                    b.append("\n\n")
+                }
             }
 
             // Journal de l'application (Android ne donne que nos propres lignes)
@@ -115,11 +126,32 @@ class DiagnosticActivity : Activity() {
             b.append(runCatching {
                 val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-v", "time"))
                 p.inputStream.bufferedReader().readText().lines()
-                    .filter { l -> listOf("NKUL", "python", "AndroidRuntime", "FATAL", "ActivityManager", "chaquopy", "Choreographer")
+                    .filter { l -> listOf("NKUL", "python", "AndroidRuntime", "FATAL", "Fatal signal", "libc", "DEBUG", "Abort", "ActivityManager", "chaquopy", "Choreographer")
                         .any { l.contains(it) } }
                     .takeLast(200).joinToString("\n")
             }.getOrElse { "journal illisible : ${it.message}" })
             return b.toString()
+        }
+
+        /** Extrait d'un fichier binaire les suites de caractères lisibles utiles. */
+        private fun chainesLisibles(octets: ByteArray?): String {
+            if (octets == null) return "aucune trace conservée par Android"
+            val chaines = mutableListOf<String>()
+            val courant = StringBuilder()
+            for (o in octets) {
+                val c = o.toInt() and 0xff
+                if (c in 32..126) courant.append(c.toChar()) else {
+                    if (courant.length >= 4) chaines.add(courant.toString())
+                    courant.setLength(0)
+                }
+            }
+            if (courant.length >= 4) chaines.add(courant.toString())
+            val utiles = chaines.filter { ch ->
+                ch.contains(".so") || ch.contains("SIG") || ch.contains("signal") || ch.contains("Abort") ||
+                    ch.contains("python") || ch.contains("nkul") || ch.contains("thread") ||
+                    ch.startsWith("_Z") || ch.contains("::") || ch.contains("Py") || ch.contains("fault")
+            }.distinct()
+            return "${octets.size} octets ; ${utiles.size} chaînes utiles :\n" + utiles.take(160).joinToString("\n")
         }
 
         fun raison(r: Int): String = when (r) {

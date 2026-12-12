@@ -15,7 +15,7 @@ val versionNoyau: String = Regex("__version__\\s*=\\s*\"([^\"]+)\"")
     .find(File(noyauSource, "__init__.py").readText())?.groupValues?.get(1) ?: "0.0.0"
 // Révision de l'application Android pour une même version du noyau : à
 // augmenter à chaque APK publié, pour qu'Android accepte la mise à jour.
-val revisionAndroid = 3
+val revisionAndroid = 4
 val versionCodeCalcule: Int = versionNoyau.split(".").map { it.toIntOrNull() ?: 0 }
     .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
     .let { it * 100 + revisionAndroid }
@@ -87,15 +87,17 @@ chaquopy {
         pip {
             // Versions figées : celles que Chaquopy fournit en paquets Android
             // (arm64 et x86_64) et que l'épreuve du noyau a validées sur PC.
+            // argon2 25.1 et multidict/frozenlist purs : bibliothèques alignées
+            // sur les pages de 16 Ko (téléphones récents sous Android 15-16).
             install("PyNaCl==1.5.0")
             install("cryptography==42.0.8")
             install("cffi==1.17.1")
-            install("argon2-cffi==20.1.0")
+            install("argon2-cffi==25.1.0")
             install("argon2-cffi-bindings==21.2.0")
             install("cbor2==5.9.0")
             install("aiohttp==3.10.10")
-            install("multidict==5.1.0")
-            install("frozenlist==1.4.0")
+            install("multidict==6.1.0")
+            install("frozenlist==1.5.0")
             install("yarl==1.25.1")
             install("propcache==0.5.4")
             install("kademlia==2.2.3")
