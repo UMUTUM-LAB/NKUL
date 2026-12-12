@@ -91,12 +91,17 @@ class MainActivity : Activity() {
         NkulAppli.incident(this)?.let { rapport ->
             racine.ajouter(encadre(
                 texte("NKUL a été fermé anormalement la dernière fois", 14.5f, R.color.attente, gras = true),
-                texte(rapport.lineSequence().first(), 13.5f),
-                sousTitre("Le bouton « Diagnostic », plus bas, donne le détail à transmettre."),
+                texte(rapport.take(1500), 12f, mono = true).apply { setTextIsSelectable(true) },
                 bouton("Copier le rapport complet", principal = false) {
-                    getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText("Rapport NKUL", rapport))
-                    bulle("Rapport copié : vous pouvez le transmettre.")
+                    bulle("Préparation du rapport…")
+                    Noyau.fond {
+                        val complet = rapport + "\n\n" + DiagnosticActivity.rapport(this)
+                        Noyau.ecran {
+                            getSystemService(ClipboardManager::class.java)
+                                ?.setPrimaryClip(ClipData.newPlainText("Rapport NKUL", complet))
+                            bulle("Rapport complet copié : collez-le dans votre message.")
+                        }
+                    }
                 }
             ))
         }

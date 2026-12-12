@@ -133,6 +133,43 @@ class DiagnosticActivity : Activity() {
             return b.toString()
         }
 
+        /** Lignes « Fatal signal » de notre journal : signal, adresse, fil fautif. */
+        fun lignesSignal(): List<String> = runCatching {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time"))
+            p.inputStream.bufferedReader().readText().lines()
+                .filter { it.contains("Fatal signal") || it.contains("Abort message") }.takeLast(3)
+        }.getOrDefault(emptyList())
+
+        /** Résumé lisible d'un plantage natif : signal, fil, bibliothèques et fonctions en cause. */
+        fun resumePlantage(e: ApplicationExitInfo): String {
+            val b = StringBuilder()
+            lignesSignal().forEach { b.append(it.substringAfter(": ", it).trim()).append("\n") }
+            val octets = runCatching { e.traceInputStream?.use { it.readBytes() } }.getOrNull()
+            if (octets != null) {
+                val chaines = chaines(octets)
+                chaines.filter { it.startsWith("SIG") || it.contains("SEGV") || it.contains("BUS_") || it.contains("Abort") }
+                    .distinct().take(4).forEach { b.append(it).append("\n") }
+                val pile = chaines.filter { it.contains(".so") || it.startsWith("_Z") || it.startsWith("Py") || it.contains("::") }
+                    .map { it.substringAfterLast("/") }.distinct().take(14)
+                if (pile.isNotEmpty()) b.append("Pile : ").append(pile.joinToString(" › ")).append("\n")
+            }
+            return b.toString().trim()
+        }
+
+        private fun chaines(octets: ByteArray): List<String> {
+            val chaines = mutableListOf<String>()
+            val courant = StringBuilder()
+            for (o in octets) {
+                val c = o.toInt() and 0xff
+                if (c in 32..126) courant.append(c.toChar()) else {
+                    if (courant.length >= 4) chaines.add(courant.toString())
+                    courant.setLength(0)
+                }
+            }
+            if (courant.length >= 4) chaines.add(courant.toString())
+            return chaines
+        }
+
         /** Extrait d'un fichier binaire les suites de caractères lisibles utiles. */
         private fun chainesLisibles(octets: ByteArray?): String {
             if (octets == null) return "aucune trace conservée par Android"

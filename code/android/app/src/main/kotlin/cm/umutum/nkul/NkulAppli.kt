@@ -55,8 +55,12 @@ class NkulAppli : Application() {
                     prefs.edit().putLong("vu", dernier.timestamp).apply()
                     raison(dernier.reason)?.let {
                         val quand = SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(dernier.timestamp))
-                        morceaux.add(0, "Dernier arrêt de NKUL ($quand) : $it" +
-                            (dernier.description?.let { d -> " — $d" } ?: ""))
+                        var t = "Dernier arrêt de NKUL ($quand) : $it" + (dernier.description?.let { d -> " — $d" } ?: "")
+                        if (dernier.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                            val r = DiagnosticActivity.resumePlantage(dernier)
+                            if (r.isNotEmpty()) t += "\n$r"
+                        }
+                        morceaux.add(0, t)
                     }
                 }
             }
