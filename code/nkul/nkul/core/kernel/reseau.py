@@ -464,8 +464,11 @@ class ReseauMixin:
         simulee = self.config.get("lora.simule")
         if not simulee and not self.config.get("lora.actif", False):
             return
+        fabrique = getattr(self, "_fabrique_radio", None)      # hôte : radio par BLE (Android)
         if simulee:
             radio = RadioSimulee(str(simulee))
+        elif fabrique is not None:
+            radio = fabrique(self.config.get("lora.port") or None)
         elif not meshtastic_disponible():
             rapport["lora"] = ("indisponible : la bibliothèque « meshtastic » manque "
                                "(pip install meshtastic)")

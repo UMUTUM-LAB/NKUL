@@ -18,6 +18,7 @@ class ReglagesActivity : EcranNkul() {
     private lateinit var etatRelais: android.widget.TextView
     private lateinit var etatListe: android.widget.TextView
     private lateinit var etatBt: android.widget.TextView
+    private lateinit var etatLora: android.widget.TextView
     private lateinit var boutonBt: android.widget.Button
     private var btSouhaite = false
 
@@ -65,6 +66,20 @@ class ReglagesActivity : EcranNkul() {
             bouton("Chercher les voisins NKUL", principal = false) { chercherBluetooth() }
         ))
 
+        etatLora = sousTitre("…")
+        racine.ajouter(encadre(
+            titre("Radio LoRa (Meshtastic)"),
+            sousTitre("Une radio Meshtastic (T-Beam, Heltec, RAK…) reliée au téléphone en Bluetooth porte " +
+                "les textes courts à plusieurs kilomètres, sans Internet ni réseau mobile. Les appels, les " +
+                "fichiers et les images restent au Wi-Fi, au Bluetooth ou à Internet. Au premier contact, " +
+                "Android demande le code d'appairage de la radio (123456 par défaut)."),
+            etatLora,
+            bouton("Choisir la radio", principal = false) { choisirRadio() },
+            bouton("Arrêter la radio", principal = false) {
+                Noyau.async("lora_activer", "") { majLora() }
+            }
+        ))
+
         etatListe = sousTitre("…")
         racine.ajouter(encadre(
             titre("Qui peut vous écrire"),
@@ -105,6 +120,7 @@ class ReglagesActivity : EcranNkul() {
 
     override fun rafraichir() {
         majBluetooth()
+        majLora()
         Noyau.async("commande", "/relais etat") { r -> etatRelais.text = if (r.ok()) r.optString("sortie") else r.erreur() }
         Noyau.async("reglage", "securite.liste_blanche") { r ->
             etatListe.text = when (r.optString("valeur")) {
@@ -163,6 +179,47 @@ class ReglagesActivity : EcranNkul() {
         }
     }
 
+    private fun majLora() {
+        Noyau.async("lora_etat") { r ->
+            if (!r.ok()) { etatLora.text = r.erreur(); return@async }
+            val voisins = r.optJSONArray("voisins")?.objets() ?: emptyList()
+            etatLora.text = when {
+                r.optBoolean("actif") -> "Radio ${r.optString("noeud")} prête · " +
+                    (if (voisins.isEmpty()) "aucun voisin LoRa entendu pour l'instant"
+                    else "voisins : " + voisins.joinToString { it.optString("nom") })
+                r.optBoolean("souhaite") -> "Radio ${r.optString("radio")} demandée, pas encore jointe."
+                else -> "Aucune radio."
+            }
+        }
+    }
+
+    private fun choisirRadio() {
+        val requises = (if (android.os.Build.VERSION.SDK_INT >= 31) permissionsBluetooth().toList()
+            else listOf(android.Manifest.permission.ACCESS_FINE_LOCATION))
+            .filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (requises.isNotEmpty()) { requestPermissions(requises.toTypedArray(), DEMANDE_LORA); return }
+        val bm = getSystemService(android.bluetooth.BluetoothManager::class.java)
+        if (bm?.adapter?.isEnabled != true) { bulle("Allumez d'abord le Bluetooth du téléphone."); return }
+        etatLora.text = "Recherche des radios Meshtastic à portée (8 s)…"
+        RadioBle.chercher(this, 8) { radios ->
+            if (isFinishing) return@chercher
+            if (radios.isEmpty()) {
+                etatLora.text = "Aucune radio Meshtastic trouvée. Allumez-la, Bluetooth activé, et approchez-la."
+                return@chercher
+            }
+            android.app.AlertDialog.Builder(this).setTitle("Radio Meshtastic")
+                .setItems(radios.map { "${it.first}\n${it.second}" }.toTypedArray()) { _, n ->
+                    val adresse = radios[n].second
+                    etatLora.text = "Connexion à la radio ${radios[n].first}… (code d'appairage : 123456 par défaut)"
+                    Noyau.async("lora_activer", adresse) { r ->
+                        val rapport = r.optJSONObject("rapport")?.optString("lora") ?: r.erreur()
+                        bulle("LoRa : ${rapport.ifBlank { "demande envoyée" }}")
+                        majLora()
+                    }
+                }.setNegativeButton("Annuler") { _, _ -> majLora() }.show()
+        }
+    }
+
     private fun permissionsBluetooth(): Array<String> =
         if (android.os.Build.VERSION.SDK_INT >= 31)
             arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN)
@@ -210,6 +267,11 @@ class ReglagesActivity : EcranNkul() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, resultats: IntArray) {
         super.onRequestPermissionsResult(code, permissions, resultats)
+        if (code == DEMANDE_LORA) {
+            if (resultats.isNotEmpty() && resultats.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) choisirRadio()
+            else bulle("Sans l'autorisation « Appareils à proximité », NKUL ne peut pas joindre la radio.")
+            return
+        }
         if (code == DEMANDE_BT) {
             if (resultats.isNotEmpty() && resultats.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED }) basculerBluetooth()
             else bulle("Sans l'autorisation « Appareils à proximité », NKUL ne peut pas utiliser le Bluetooth.")
@@ -230,7 +292,7 @@ class ReglagesActivity : EcranNkul() {
         }.show()
     }
 
-    companion object { const val DEMANDE_BT = 61 }
+    companion object { const val DEMANDE_BT = 61; const val DEMANDE_LORA = 62 }
 
     private fun batterie() {
         val pm = getSystemService(PowerManager::class.java)

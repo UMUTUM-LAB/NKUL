@@ -74,7 +74,19 @@ object Noyau {
     // Audio d'un appel : 50 fois par seconde dans chaque sens, sans JSON.
     private val silence = ByteArray(640)
 
-    fun audioMicro(trame: ByteArray) {
+    /** Contexte de l'application (pour les moteurs appelés depuis Python). */
+    val contexte: Context get() = appli
+
+    // Radio LoRa (BLE) : chaque message FromRadio est traduit côté Python.
+    fun loraDepuisRadio(donnees: ByteArray) {
+        runCatching { pont?.callAttr("lora_depuis_radio", donnees) }
+    }
+
+    fun loraPerdue() {
+        runCatching { pont?.callAttr("lora_radio_perdue") }
+    }
+
+        fun audioMicro(trame: ByteArray) {
         runCatching { pont?.callAttr("audio_micro", trame) }
     }
 

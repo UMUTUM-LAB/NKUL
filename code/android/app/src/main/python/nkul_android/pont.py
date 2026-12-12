@@ -205,9 +205,10 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
         def preparer_android(noyau_pret) -> None:
             # Micro et haut-parleur d'Android ; leur traitement de la voix
             # (annulation d'écho, réduction de bruit) remplace celui du noyau.
-            from . import audio, bluetooth
+            from . import audio, bluetooth, lora
             audio.brancher(noyau_pret)
             bluetooth.brancher(noyau_pret)
+            lora.brancher(noyau_pret)
             for cle, valeur in (("calls.annulation_echo", False), ("calls.reduction_bruit", False),
                                 ("calls.gain_automatique", False)):
                 try:
@@ -990,3 +991,55 @@ def rechercher() -> str:
         return True
     _executer(lancer(), 10)
     return _ok()
+
+
+# ------------------------------------------------------------------ radio LoRa (BLE)
+
+def lora_depuis_radio(donnees) -> None:
+    from . import lora
+    lora.depuis_radio(donnees)
+
+
+def lora_radio_perdue() -> None:
+    from . import lora
+    lora.radio_perdue()
+
+
+@_protege
+def lora_etat() -> str:
+    k = _noyau()
+
+    def lire():
+        lien = k.lien_lora() if hasattr(k, "lien_lora") else None
+        voisins = []
+        for pid, adresse in list(k.maillage.voisins.items()):
+            if str(adresse).startswith("lora://"):
+                p = k.registry.get(pid)
+                voisins.append({"peer_id": pid, "nom": p.label if p else pid[:12], "adresse": adresse})
+        return {"souhaite": bool(k.config.get("lora.actif", False)),
+                "radio": k.config.get("lora.port") or "",
+                "actif": bool(lien is not None and lien.actif),
+                "noeud": getattr(lien, "noeud", None) if lien else None,
+                "etat": _resume(lien.etat()) if lien is not None and hasattr(lien, "etat") else {},
+                "voisins": voisins}
+    return _ok(**_dans_boucle(lire))
+
+
+@_protege
+def lora_activer(adresse: str) -> str:
+    """Adresse BLE de la radio : l'active ; chaîne vide : arrête la radio."""
+    k = _noyau()
+
+    async def faire():
+        if adresse:
+            if k.lien_lora() is not None:
+                await k.arreter_lora()
+            k.config.set("lora.port", adresse.strip().upper())
+            k.config.set("lora.actif", True)
+            _sauver_config(k)
+            return await k.demarrer_proximite()
+        k.config.set("lora.actif", False)
+        _sauver_config(k)
+        await k.arreter_lora()
+        return {"lora": "arrêtée"}
+    return _ok(rapport=_resume(_executer(faire(), 60)))
