@@ -78,15 +78,20 @@ chaquopy {
         version = "3.11"
         System.getenv("NKUL_BUILD_PYTHON")?.let { buildPython(it) }
         pip {
-            // Versions disponibles en paquets Android (dépôt Chaquopy) :
-            // ce sont celles que l'épreuve sur PC a validées avec le noyau.
-            install("pynacl==1.5.0")
+            // Versions figées : celles que Chaquopy fournit en paquets Android
+            // (arm64 et x86_64) et que l'épreuve du noyau a validées sur PC.
+            install("PyNaCl==1.5.0")
             install("cryptography==42.0.8")
+            install("cffi==1.17.1")
+            install("argon2-cffi==20.1.0")
             install("argon2-cffi-bindings==21.2.0")
-            install("argon2-cffi")
-            install("cbor2>=5.4,<6")
-            install("aiohttp>=3.9,<3.12")
-            install("kademlia>=2.2.2")
+            install("cbor2==5.9.0")
+            install("aiohttp==3.10.10")
+            install("multidict==5.1.0")
+            install("frozenlist==1.4.0")
+            install("yarl==1.25.1")
+            install("propcache==0.5.4")
+            install("kademlia==2.2.3")
         }
     }
     sourceSets {

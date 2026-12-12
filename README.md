@@ -30,6 +30,21 @@ téléchargement sont créées en même temps.
 Il n'est pas signé : Windows peut afficher « Windows a protégé votre
 ordinateur » — « Informations complémentaires » › « Exécuter quand même ».
 
+### Android (8.0 et plus)
+
+**[NKUL pour Android — préversion d'essai](https://github.com/UMUTUM-LAB/NKUL/releases/tag/android-essai)** :
+installer `NKUL-<version>.apk` (autoriser l'installation depuis cette source
+quand Android le demande). Version 1 : messagerie complète — identité, ajout
+par code QR, six mots de vérification, messages, éphémères, fichiers,
+groupes, relais, console. Les appels, le Bluetooth et la LoRa viendront
+ensuite.
+
+C'est le même noyau Python que sous Windows et Linux, embarqué par Chaquopy,
+sous un écran Kotlin (`code/android/`). L'APK est fabriqué par
+`.github/workflows/apk-android.yml`, qui l'éprouve aussi sur un émulateur :
+deux nœuds réels échangent messages et accusés, puis l'interface est
+parcourue, captures à l'appui.
+
 Depuis le code source (Windows, Linux, macOS) :
 
 ```bash
@@ -73,7 +88,8 @@ python console.py      # interface console
 | `analyse/docx/présantation/` | Présentation du projet (PowerPoint et PDF) |
 | `analyse/docx/licence/` | Licence |
 | `analyse/imgs/` | Emblème (toutes tailles) et captures d'écran |
-| `.github/workflows/` | Fabrication et publication de l'exécutable Windows |
+| `code/android/` | Application Android : passerelle Python (`nkul_android`), écrans Kotlin, épreuve sur émulateur |
+| `.github/workflows/` | Fabrication et publication de l'exécutable Windows et de l'APK Android |
 
 Documents de la version courante :
 
