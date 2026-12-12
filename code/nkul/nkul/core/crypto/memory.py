@@ -39,6 +39,12 @@ _libc = None
 _MLOCK = _MUNLOCK = None
 
 
+#: Python embarqué dans une application Android (Chaquopy) : ce module y
+#: expose sys.getandroidapilevel(). Plusieurs protections pensées pour un PC
+#: y sont nuisibles — voir durcir_processus().
+SUR_ANDROID = hasattr(sys, "getandroidapilevel")
+
+
 def _charger_libc():
     """Charge la bibliothèque C, une seule fois, sans jamais échouer."""
     global _libc, _MLOCK, _MUNLOCK
@@ -49,6 +55,10 @@ def _charger_libc():
             _libc = ctypes.windll.kernel32
             _MLOCK = getattr(_libc, "VirtualLock", None)
             _MUNLOCK = getattr(_libc, "VirtualUnlock", None)
+        elif SUR_ANDROID:
+            # find_library() lancerait ldconfig dans un sous-processus : un
+            # fork dans une application Android perturbe son ramasse-miettes.
+            _libc = ctypes.CDLL("libc.so")
         else:
             _libc = ctypes.CDLL(ctypes.util.find_library("c") or None)
             _MLOCK = getattr(_libc, "mlock", None)
@@ -255,6 +265,16 @@ def durcir_processus() -> dict:
         rapport["core"] = True
     except Exception:
         pass
+
+    # Sous Android, ni verrou global ni prctl. mlockall(MCL_FUTURE) épinglerait
+    # toute la mémoire de l'application, tas Java et tampons graphiques compris :
+    # plus d'un gigaoctet résident, un téléphone qui rame, et le ramasse-miettes
+    # d'Android (qui déplace les pages par userfaultfd) s'arrête en erreur — le
+    # processus est tué. Android n'a d'ailleurs pas de zone d'échange sur disque
+    # (zram, en mémoire), et protège déjà ses processus contre le suivi.
+    if SUR_ANDROID:
+        _durci.update(rapport)
+        return rapport
 
     _charger_libc()
     if _libc and not sys.platform.startswith("win"):
