@@ -92,6 +92,7 @@ class MainActivity : Activity() {
             racine.ajouter(encadre(
                 texte("NKUL a été fermé anormalement la dernière fois", 14.5f, R.color.attente, gras = true),
                 texte(rapport.lineSequence().first(), 13.5f),
+                sousTitre("Le bouton « Diagnostic », plus bas, donne le détail à transmettre."),
                 bouton("Copier le rapport complet", principal = false) {
                     getSystemService(ClipboardManager::class.java)
                         ?.setPrimaryClip(ClipData.newPlainText("Rapport NKUL", rapport))
@@ -114,6 +115,9 @@ class MainActivity : Activity() {
             visibility = LinearLayout.GONE
         }
         racine.ajouter(attente)
+        racine.ajouter(bouton("Diagnostic", principal = false) {
+            startActivity(Intent(this, DiagnosticActivity::class.java))
+        })
         racine.ajouter(sousTitre("Auteur : Metsiem Éric Gabriel").apply { gravity = Gravity.CENTER })
         setContentView(defilant(racine))
     }

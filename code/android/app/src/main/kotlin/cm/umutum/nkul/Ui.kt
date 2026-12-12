@@ -195,6 +195,8 @@ abstract class EcranNkul : Activity() {
 
     override fun onCreate(etat: Bundle?) {
         super.onCreate(etat)
+        android.util.Log.i("NKUL", "${javaClass.simpleName}.onCreate (nœud ${if (Noyau.ouvert) "ouvert" else "FERMÉ"}, " +
+            "état restauré : ${etat != null}, pid ${android.os.Process.myPid()})")
         if (!Noyau.ouvert) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             finish()
@@ -220,6 +222,11 @@ abstract class EcranNkul : Activity() {
         Noyau.desabonner(surEvenement)
         minuterie.removeCallbacks(rafraichissement)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        android.util.Log.i("NKUL", "${javaClass.simpleName}.onDestroy (fin demandée : $isFinishing)")
+        super.onDestroy()
     }
 
     override fun onNavigateUp(): Boolean { finish(); return true }

@@ -54,6 +54,7 @@
         <activity android:name=".CarteActivity" android:exported="false" android:label="Ma carte" />
         <activity android:name=".ReglagesActivity" android:exported="false" android:label="Réglages"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".DiagnosticActivity" android:exported="false" android:label="Diagnostic" />
         <activity android:name=".ConsoleActivity" android:exported="false" android:label="Console"
             android:windowSoftInputMode="adjustResize" />
 

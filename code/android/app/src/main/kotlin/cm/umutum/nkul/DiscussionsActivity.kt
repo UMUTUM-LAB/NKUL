@@ -173,6 +173,7 @@ class DiscussionsActivity : EcranNkul() {
         menu.add(0, 4, 3, "Rejoindre un groupe")
         menu.add(0, 5, 4, "Console")
         menu.add(0, 6, 5, "Réglages")
+        menu.add(0, 7, 6, "Diagnostic")
         return true
     }
 
@@ -184,6 +185,7 @@ class DiscussionsActivity : EcranNkul() {
             4 -> rejoindreGroupe()
             5 -> startActivity(Intent(this, ConsoleActivity::class.java))
             6 -> startActivity(Intent(this, ReglagesActivity::class.java))
+            7 -> startActivity(Intent(this, DiagnosticActivity::class.java))
             else -> return super.onOptionsItemSelected(item)
         }
         return true

@@ -277,6 +277,34 @@ def fermer() -> str:
 
 
 @_protege
+def diagnostic() -> str:
+    """Mesures pour comprendre une lenteur : boucle du noyau, tâches, fils."""
+    import time as _t
+    info = {"fils": sorted(t.name for t in threading.enumerate()),
+            "evenements_total": _seq[0]}
+    boucle = _etat.get("boucle")
+    if boucle is not None and _etat.get("noyau") is not None:
+        async def mesure():
+            return len(asyncio.all_tasks())
+        mesures = []
+        for _ in range(5):
+            t0 = _t.perf_counter()
+            n = asyncio.run_coroutine_threadsafe(mesure(), boucle).result(10)
+            mesures.append((_t.perf_counter() - t0) * 1000)
+        info["latence_boucle_ms"] = [round(m, 1) for m in mesures]
+        info["taches_asyncio"] = n
+        tache = _etat.get("demarrage")
+        info["reseau_amorce"] = bool(tache is not None and tache.done())
+        rapport = _etat.get("rapport") or {}
+        info["avertissements"] = rapport.get("warnings", [])[:10]
+        try:
+            info["statut"] = _noyau().status()
+        except Exception as e:  # noqa: BLE001
+            info["statut"] = f"indisponible : {e}"
+    return _ok(diagnostic=info)
+
+
+@_protege
 def verifier_phrase(phrase: str) -> str:
     """La phrase ouvre-t-elle bien la clé d'identité ? (avant d'activer l'empreinte)"""
     k = _noyau()

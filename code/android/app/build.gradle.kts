@@ -15,7 +15,7 @@ val versionNoyau: String = Regex("__version__\\s*=\\s*\"([^\"]+)\"")
     .find(File(noyauSource, "__init__.py").readText())?.groupValues?.get(1) ?: "0.0.0"
 // Révision de l'application Android pour une même version du noyau : à
 // augmenter à chaque APK publié, pour qu'Android accepte la mise à jour.
-val revisionAndroid = 2
+val revisionAndroid = 3
 val versionCodeCalcule: Int = versionNoyau.split(".").map { it.toIntOrNull() ?: 0 }
     .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
     .let { it * 100 + revisionAndroid }
@@ -57,6 +57,9 @@ android {
         getByName("main") {
             java.srcDirs("src/main/kotlin")
         }
+    }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
     packaging {
         resources.excludes += listOf("META-INF/*.kotlin_module")
@@ -110,6 +113,10 @@ dependencies {
     // Lecture du code QR des cartes d'identité (caméra) et dessin de la nôtre
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.3")
+
+    // Parcours des écrans sur la JVM (Robolectric), sans téléphone ni émulateur
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 // La version publiée est signée par GitHub Actions (-Pandroid.injected.signing.*),

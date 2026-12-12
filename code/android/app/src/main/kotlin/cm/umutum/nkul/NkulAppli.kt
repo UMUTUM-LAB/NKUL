@@ -20,6 +20,7 @@ import java.util.Locale
 class NkulAppli : Application() {
     override fun onCreate() {
         super.onCreate()
+        android.util.Log.i("NKUL", "processus démarré (pid ${android.os.Process.myPid()})")
         val precedent = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { fil, e ->
             runCatching {
@@ -62,16 +63,8 @@ class NkulAppli : Application() {
             return morceaux.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
         }
 
-        /** Seules les fins anormales sont signalées. */
-        private fun raison(r: Int): String? = when (r) {
-            ApplicationExitInfo.REASON_CRASH -> "plantage de l'application"
-            ApplicationExitInfo.REASON_CRASH_NATIVE -> "plantage du code natif (Python)"
-            ApplicationExitInfo.REASON_ANR -> "l'application ne répondait plus"
-            ApplicationExitInfo.REASON_LOW_MEMORY -> "manque de mémoire sur le téléphone"
-            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "consommation excessive (batterie ou processeur)"
-            ApplicationExitInfo.REASON_SIGNALED -> "processus arrêté par le système"
-            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "échec du démarrage"
-            else -> null
-        }
+        /** Toute fin qui n'est ni normale ni une mise à jour est signalée. */
+        private fun raison(r: Int): String? =
+            if (r == ApplicationExitInfo.REASON_EXIT_SELF || r == 14) null else DiagnosticActivity.raison(r)
     }
 }

@@ -51,14 +51,24 @@ object Noyau {
     val dossier: String
         get() = File(appli.filesDir, "nkul").absolutePath
 
+    /** Durées des appels au noyau, pour le diagnostic : nombre, cumul et pire cas (ms). */
+    val mesures = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    @Volatile var appelsSurEcran = 0
+
     /** Appel synchrone — jamais depuis le fil de l'écran. */
     fun appel(fonction: String, vararg args: Any?): JSONObject {
-        return try {
+        if (Looper.myLooper() == Looper.getMainLooper()) appelsSurEcran++
+        val debut = android.os.SystemClock.elapsedRealtime()
+        val r = try {
             val p = pont ?: return erreur("Le noyau n'est pas chargé.")
             JSONObject(p.callAttr(fonction, *args).toString())
         } catch (e: Throwable) {
             erreur(e.message ?: e.javaClass.simpleName)
         }
+        val duree = android.os.SystemClock.elapsedRealtime() - debut
+        val m = mesures.getOrPut(fonction) { LongArray(3) }
+        synchronized(m) { m[0]++; m[1] += duree; if (duree > m[2]) m[2] = duree }
+        return r
     }
 
     /** Appel en arrière-plan ; la réponse revient au fil de l'écran. */
@@ -76,6 +86,7 @@ object Noyau {
     fun erreur(message: String): JSONObject = JSONObject().put("ok", false).put("erreur", message)
 
     fun noterOuvert(oui: Boolean) {
+        android.util.Log.i("NKUL", "nœud ${if (oui) "ouvert" else "fermé"} (pid ${android.os.Process.myPid()})")
         ouvert = oui
         if (oui) lancerReleve() else releveActif = false
     }
