@@ -1,1 +1,0 @@
-/home/claude/nkul/code/android/app/build/intermediates/cxx/RelWithDebInfo/1g5s5dbx/obj/x86_64

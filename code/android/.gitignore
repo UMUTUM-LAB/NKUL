@@ -6,3 +6,5 @@ local.properties
 *.jks
 .idea/
 .kotlin/
+.cxx/
+app/.cxx/
