@@ -19,7 +19,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
@@ -214,34 +213,38 @@ class AppelActivity : EcranNkul() {
         boutons.removeAllViews()
         if (termine) return
         if (entrant && actifDepuis == 0L) {
-            boutons.ajouter(rond("Refuser", R.color.danger) { repondre(false) }, 0, WRAP, 1f)
-            boutons.ajouter(rond("Décrocher", R.color.verifie) { decrocher() }, 0, WRAP, 1f)
+            rond(R.drawable.ic_raccrocher, "Refuser", R.color.danger) { repondre(false) }
+            rond(R.drawable.ic_appeler, "Décrocher", R.color.verifie) { decrocher() }
             return
         }
         if (actifDepuis > 0L) {
-            boutons.ajouter(rond(if (muet) "Micro coupé" else "Muet", if (muet) R.color.attente else R.color.petrole) {
+            rond(if (muet) R.drawable.ic_micro_coupe else R.drawable.ic_micro,
+                if (muet) "Rétablir le micro" else "Couper le micro",
+                if (muet) R.color.attente else R.color.petrole) {
                 muet = !muet
                 Noyau.async("appel_muet", muet)
                 afficherBoutons()
-            }, 0, WRAP, 1f)
-            boutons.ajouter(rond(if (MoteurAudio.hautParleur) "Écouteur" else "Haut-parleur", R.color.petrole) {
+            }
+            val hp = MoteurAudio.hautParleur
+            rond(if (hp) R.drawable.ic_haut_parleur else R.drawable.ic_ecouteur,
+                if (hp) "Repasser à l'écouteur" else "Haut-parleur",
+                if (hp) R.color.attente else R.color.petrole) {
                 MoteurAudio.regler(this, !MoteurAudio.hautParleur)
                 majProximite()
                 afficherBoutons()
-            }, 0, WRAP, 1f)
+            }
         }
-        boutons.ajouter(rond("Raccrocher", R.color.danger) { raccrocher() }, 0, WRAP, 1f)
+        rond(R.drawable.ic_raccrocher, "Raccrocher", R.color.danger) { raccrocher() }
     }
 
-    private fun rond(t: String, couleurId: Int, action: () -> Unit): Button = Button(this).apply {
-        text = t
-        isAllCaps = false
-        setTextColor(couleur(R.color.blanc))
-        textSize = 15f
-        minHeight = dp(64)
-        background = fond(couleurId, 32)
-        stateListAnimator = null
-        setOnClickListener { action() }
+    /** Un bouton rond à icône ; son nom reste pour les lecteurs d'écran (appui long : infobulle). */
+    private fun rond(icone: Int, nom: String, couleurId: Int, action: () -> Unit) {
+        val b = boutonIcone(icone, nom, couleurId, R.color.blanc, taille = 68, action = action).apply {
+            scaleX = 1.25f; scaleY = 1.25f
+        }
+        val cadre = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        cadre.addView(b, LinearLayout.LayoutParams(dp(68), dp(68)))
+        boutons.ajouter(cadre, 0, WRAP, 1f)
     }
 
     private fun sonner() {

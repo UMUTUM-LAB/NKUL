@@ -90,6 +90,23 @@ fun Context.bouton(t: String, principal: Boolean = true, danger: Boolean = false
         setOnClickListener { action() }
     }
 
+/**
+ * Bouton à icône (rond) : l'icône dit l'action, le nom reste pour les lecteurs
+ * d'écran et s'affiche à l'appui long.
+ */
+fun Context.boutonIcone(icone: Int, nom: String, fondId: Int? = R.color.petrole, teinteId: Int = R.color.blanc,
+                        taille: Int = 46, action: () -> Unit): android.widget.ImageButton =
+    android.widget.ImageButton(this).apply {
+        setImageResource(icone)
+        imageTintList = android.content.res.ColorStateList.valueOf(couleur(teinteId))
+        background = if (fondId != null) fond(fondId, taille / 2) else null
+        contentDescription = nom
+        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = nom
+        scaleType = android.widget.ImageView.ScaleType.CENTER
+        minimumWidth = dp(taille); minimumHeight = dp(taille)
+        setOnClickListener { action() }
+    }
+
 fun Context.champ(indice: String, valeur: String = "", secret: Boolean = false,
                   multiligne: Boolean = false, mono: Boolean = false): EditText = EditText(this).apply {
     hint = indice

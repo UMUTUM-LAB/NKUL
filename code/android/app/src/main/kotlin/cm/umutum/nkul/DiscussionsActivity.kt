@@ -24,7 +24,6 @@ class DiscussionsActivity : EcranNkul() {
     private var ongletGroupes = false
     private var ongletProche = false
     private lateinit var ongletP: TextView
-    private lateinit var recherche: android.widget.Button
     private var elements: List<JSONObject> = emptyList()
     private lateinit var liste: ListView
     private lateinit var vide: LinearLayout
@@ -64,8 +63,6 @@ class DiscussionsActivity : EcranNkul() {
         ongletP = onglet("À proximité") { ongletGroupes = false; ongletProche = true; rechercher(); rafraichir() }
         onglets.ajouter(ongletD, 0, WRAP, 1f).ajouter(ongletG, 0, WRAP, 1f).ajouter(ongletP, 0, WRAP, 1.2f)
         racine.ajouter(onglets)
-        recherche = bouton("Rechercher les nœuds NKUL", principal = false) { rechercher() }.apply { visibility = View.GONE }
-        racine.addView(recherche, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), 0, dp(12), dp(6)) })
 
         liste = ListView(this).apply {
             adapter = adaptateur
@@ -90,7 +87,7 @@ class DiscussionsActivity : EcranNkul() {
         ongletD.background = if (!ongletGroupes && !ongletProche) fond(R.color.petrole_doux, 20) else null
         ongletG.background = if (ongletGroupes) fond(R.color.petrole_doux, 20) else null
         ongletP.background = if (ongletProche) fond(R.color.petrole_doux, 20) else null
-        recherche.visibility = if (ongletProche) View.VISIBLE else View.GONE
+        invalidateOptionsMenu()
         Noyau.async("moi") { r ->
             if (r.ok()) identite.text = "${r.optString("nom")}  ·  ${r.optString("empreinte")}"
         }
@@ -109,14 +106,9 @@ class DiscussionsActivity : EcranNkul() {
 
     /** Annonce immédiate sur le réseau local (et Bluetooth s'il est actif), puis nouvelle lecture. */
     private fun rechercher() {
-        recherche.isEnabled = false
-        recherche.text = "Recherche en cours…"
+        bulle("Recherche des nœuds NKUL…")
         Noyau.async("rechercher") {
-            android.os.Handler(mainLooper).postDelayed({
-                recherche.isEnabled = true
-                recherche.text = "Rechercher les nœuds NKUL"
-                if (!isFinishing) rafraichir()
-            }, 6000)
+            android.os.Handler(mainLooper).postDelayed({ if (!isFinishing) rafraichir() }, 6000)
         }
     }
 
@@ -213,7 +205,10 @@ class DiscussionsActivity : EcranNkul() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 1, 0, "Ajouter").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        if (ongletProche) menu.add(0, 8, 0, "Rechercher les nœuds NKUL").setIcon(R.drawable.ic_rechercher)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 1, 0, "Ajouter un correspondant").setIcon(R.drawable.ic_ajouter)
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 2, 1, "Ma carte")
         menu.add(0, 3, 2, "Nouveau groupe")
         menu.add(0, 4, 3, "Rejoindre un groupe")
@@ -226,6 +221,7 @@ class DiscussionsActivity : EcranNkul() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             1 -> startActivity(Intent(this, AjoutActivity::class.java))
+            8 -> rechercher()
             2 -> startActivity(Intent(this, CarteActivity::class.java))
             3 -> creerGroupe()
             4 -> rejoindreGroupe()

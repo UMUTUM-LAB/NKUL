@@ -32,7 +32,7 @@ class ConsoleActivity : EcranNkul() {
             setOnEditorActionListener { _, _, _ -> executer(); true }
         }
         val barre = ligne(8).apply { setPadding(dp(8), dp(6), dp(8), dp(8)); setBackgroundColor(couleur(R.color.surface)) }
-        barre.ajouter(saisie, 0, WRAP, 1f).ajouter(bouton("Exécuter") { executer() }, WRAP)
+        barre.ajouter(saisie, 0, WRAP, 1f).ajouter(boutonIcone(R.drawable.ic_executer, "Exécuter") { executer() }, dp(46), dp(46))
         racine.ajouter(barre)
         setContentView(racine)
     }

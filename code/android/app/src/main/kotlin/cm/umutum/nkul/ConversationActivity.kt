@@ -67,11 +67,8 @@ class ConversationActivity : EcranNkul() {
             setBackgroundColor(couleur(R.color.surface))
         }
         if (pair.isNotEmpty()) {
-            barre.addView(ImageButton(this).apply {
-                setImageResource(android.R.drawable.ic_menu_add)
-                contentDescription = "Joindre un fichier"
-                background = null
-                setOnClickListener { choisirFichier() }
+            barre.addView(boutonIcone(R.drawable.ic_joindre, "Joindre un fichier", null, R.color.accent_texte) {
+                choisirFichier()
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         saisie = champ("Message").apply {
@@ -80,7 +77,7 @@ class ConversationActivity : EcranNkul() {
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         barre.ajouter(saisie, 0, WRAP, 1f)
-        barre.ajouter(bouton("Envoyer") { envoyer() }, WRAP)
+        barre.ajouter(boutonIcone(R.drawable.ic_envoyer, "Envoyer") { envoyer() }, dp(46), dp(46))
         racine.ajouter(barre)
         setContentView(racine)
     }
@@ -245,7 +242,7 @@ class ConversationActivity : EcranNkul() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         if (pair.isNotEmpty()) {
-            menu.add(0, 6, 0, "Appeler").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add(0, 6, 0, "Appeler").setIcon(R.drawable.ic_appeler).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             menu.add(0, 1, 0, "Vérifier l'identité")
             menu.add(0, 2, 1, "Messages éphémères")
             menu.add(0, 3, 2, "Renommer")
