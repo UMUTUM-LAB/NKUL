@@ -254,6 +254,12 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
             if not t.cancelled() and t.exception() is not None:
                 _noter("noeud.erreur", message=_message_ouverture(t.exception()))
         tache.add_done_callback(fin_du_demarrage)
+        try:
+            if noyau.config.get("ui.orthographe", True):
+                from . import orthographe
+                orthographe.preparer(d, noyau.config.get("ui.langues_orthographe", ["fr", "en"]) or ["fr", "en"])
+        except Exception:  # noqa: BLE001
+            pass
         boucle.run_forever()
 
     t = threading.Thread(target=fil, name="nkul-noyau", daemon=True)
@@ -1065,3 +1071,44 @@ def marquer_lu(peer_id: str) -> str:
     """Messages de ce correspondant lus : l'accusé de lecture (✓✓) lui part."""
     k = _noyau()
     return _ok(lus=_dans_boucle(k.lire_conversation, peer_id))
+
+
+# ------------------------------------------------------------------ orthographe
+
+@_protege
+def orthographe(texte: str) -> str:
+    """Mots à souligner, avec leurs suggestions (correcteur hors ligne de NKUL)."""
+    from . import orthographe as o
+    c = o.CORRECTEUR
+    if c is None or not c.charge:
+        return _ok(pret=False, fautes=[])
+    fautes = [{"debut": d, "longueur": n, "mot": m, "suggestions": c.suggestions(m)}
+              for d, n, m in c.fautes(texte)[:12]]
+    return _ok(pret=True, fautes=fautes)
+
+
+@_protege
+def orthographe_ajouter(mot: str) -> str:
+    from . import orthographe as o
+    if o.CORRECTEUR is not None:
+        o.CORRECTEUR.ajouter(mot)
+    return _ok()
+
+
+# ------------------------------------------------------------------ messages
+
+@_protege
+def supprimer_message(message_id: str) -> str:
+    """Supprime un message de CE téléphone (le correspondant garde le sien)."""
+    k = _noyau()
+    return _ok(supprime=_dans_boucle(k.messages.supprimer, message_id))
+
+
+@_protege
+def transferer(message_id: str, vers: str) -> str:
+    """Envoie à un autre correspondant le texte d'un message."""
+    k = _noyau()
+    m = _dans_boucle(k.messages.find, message_id)
+    if m is None or m.msg_type != "text":
+        return _err("Seuls les messages texte se transfèrent pour l'instant.")
+    return envoyer(vers, m.content)

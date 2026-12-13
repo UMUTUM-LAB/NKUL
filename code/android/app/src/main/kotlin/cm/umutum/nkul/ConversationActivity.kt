@@ -56,6 +56,7 @@ class ConversationActivity : EcranNkul() {
             transcriptMode = AbsListView.TRANSCRIPT_MODE_ALWAYS_SCROLL
             setPadding(dp(10), dp(6), dp(10), dp(6))
             clipToPadding = false
+            setOnItemLongClickListener { _, _, pos, _ -> actionsMessage(messages[pos]); true }
         }
         racine.ajouter(liste, MATCH, 0, 1f)
 
@@ -76,7 +77,11 @@ class ConversationActivity : EcranNkul() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
+        barre.addView(boutonIcone(R.drawable.ic_emoji, "Emojis", null, R.color.accent_texte) {
+            Emojis.ouvrir(this, saisie)
+        }, LinearLayout.LayoutParams(dp(42), dp(44)))
         barre.ajouter(saisie, 0, WRAP, 1f)
+        Orthographe.surveiller(this, saisie)
         barre.ajouter(boutonIcone(R.drawable.ic_envoyer, "Envoyer") { envoyer() }, dp(46), dp(46))
         racine.ajouter(barre)
         setContentView(racine)
@@ -277,6 +282,50 @@ class ConversationActivity : EcranNkul() {
         return true
     }
 
+    /** Appui long : copier, transférer, supprimer de ce téléphone, état. */
+    private fun actionsMessage(m: JSONObject) {
+        val texteMsg = m.optString("texte")
+        val moi = m.optBoolean("sortant")
+        val choix = mutableListOf("Copier", "Transférer…", "Supprimer de ce téléphone")
+        if (moi && groupe.isEmpty()) choix.add("État de remise")
+        AlertDialog.Builder(this).setItems(choix.toTypedArray()) { _, n ->
+            when (choix[n]) {
+                "Copier" -> {
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Message", texteMsg))
+                    bulle("Message copié.")
+                }
+                "Transférer…" -> transfererMessage(m)
+                "Supprimer de ce téléphone" -> confirmer("Supprimer ce message ?",
+                    "Il disparaît de ce téléphone ; votre correspondant garde le sien.", "Supprimer") {
+                    Noyau.async("supprimer_message", m.optString("id")) { rafraichir() }
+                }
+                "État de remise" -> AlertDialog.Builder(this).setTitle("État du message")
+                    .setMessage(when {
+                        m.optBoolean("lu") -> "✓✓ lu — remis et lu par votre correspondant."
+                        m.optBoolean("remis") -> "✓ — remis sur l'appareil de votre correspondant, pas encore lu."
+                        else -> "En attente — votre correspondant est hors ligne ; le message lui sera " +
+                            "remis dès qu'il sera joignable."
+                    } + "\n\nUn correspondant peut désactiver l'envoi de ses confirmations de lecture.")
+                    .setPositiveButton("OK", null).show()
+            }
+        }.show()
+    }
+
+    private fun transfererMessage(m: JSONObject) {
+        Noyau.async("contacts") { r ->
+            val gens = (r.optJSONArray("contacts") ?: JSONArray()).objets()
+                .filter { it.optString("peer_id") != pair && !it.optBoolean("bloque") }
+            if (gens.isEmpty()) { bulle("Aucun autre correspondant."); return@async }
+            AlertDialog.Builder(this).setTitle("Transférer à…")
+                .setItems(gens.map { it.optString("nom") }.toTypedArray()) { _, n ->
+                    Noyau.async("transferer", m.optString("id"), gens[n].optString("peer_id")) { res ->
+                        bulle(if (res.ok()) "Transféré à ${gens[n].optString("nom")}." else res.erreur())
+                    }
+                }.setNegativeButton("Annuler", null).show()
+        }
+    }
+
     private fun choisirEphemere() {
         val durees = intArrayOf(0, 30, 300, 3600, 86400, 604800)
         val libelles = durees.map { if (it == 0) "Désactivés" else dureeLibelle(it) }.toTypedArray()
@@ -320,9 +369,21 @@ class ConversationActivity : EcranNkul() {
                 else -> "📎 " + m.optString("texte").ifEmpty { m.optString("nature", "fichier") }
             }
             boite.ajouter(ctx.texte(corps, 15.5f).apply { setTextIsSelectable(true) })
-            val meta = StringBuilder(heure(m.optDouble("heure")))
+            val meta = android.text.SpannableStringBuilder(heure(m.optDouble("heure")))
             if (m.optLong("expire_a") > 0) meta.append("  ⏱")
-            if (moi && groupe.isEmpty()) meta.append(if (m.optBoolean("lu")) "  ✓✓" else if (m.optBoolean("remis")) "  ✓" else "  ⋯")
+            if (moi && groupe.isEmpty()) {
+                // en attente · ✓ remis · ✓✓ lu — la convention du PC, en couleur
+                val (signe, couleurId) = when {
+                    m.optBoolean("lu") -> "✓✓ lu" to R.color.accent_texte
+                    m.optBoolean("remis") -> "✓" to R.color.ardoise
+                    else -> "en attente" to R.color.attente
+                }
+                val debut = meta.length + 2
+                meta.append("  ").append(signe)
+                meta.setSpan(android.text.style.ForegroundColorSpan(couleur(couleurId)), debut, meta.length, 0)
+                meta.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), debut, meta.length, 0)
+                meta.setSpan(android.text.style.RelativeSizeSpan(1.25f), debut, meta.length, 0)
+            }
             boite.ajouter(ctx.texte(meta, 11.5f, R.color.discret).apply { gravity = Gravity.END })
 
             return LinearLayout(ctx).apply {

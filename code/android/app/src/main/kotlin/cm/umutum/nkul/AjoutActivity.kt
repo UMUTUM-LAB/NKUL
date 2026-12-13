@@ -25,6 +25,13 @@ class AjoutActivity : EcranNkul() {
             bouton("Scanner le code QR") { scanner() }
         ))
 
+        racine.ajouter(encadre(
+            titre("Charger une carte reçue"),
+            sousTitre("L'image de sa carte (envoyée par message, capture d'écran, photo du QR) ou un " +
+                "fichier texte de carte. Les cartes produites par NKUL sur PC se chargent telles quelles."),
+            bouton("Choisir l'image ou le fichier", principal = false) { choisirCarte() }
+        ))
+
         val recu = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
         if (recu != null && recu.startsWith("NKUL1:")) texteCarte.setText(recu)
         else presseCarte()?.let { texteCarte.setText(it) }
@@ -67,8 +74,54 @@ class AjoutActivity : EcranNkul() {
             .initiateScan()
     }
 
+    private fun choisirCarte() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "text/*", "application/octet-stream"))
+        startActivityForResult(i, CHOIX_CARTE)
+    }
+
+    /** Lit le QR d'une image (zxing) ou le texte d'un fichier, puis importe la carte. */
+    private fun lireCarte(uri: android.net.Uri) {
+        Noyau.fond {
+            val texte = runCatching {
+                val type = contentResolver.getType(uri) ?: ""
+                if (type.startsWith("image/")) lireQr(uri)
+                else contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                    .let { t -> Regex("NKUL1:[^\\s]+").find(t)?.value }
+            }.getOrNull()
+            Noyau.ecran {
+                if (texte == null || !texte.startsWith("NKUL1:")) bulle("Aucune carte NKUL lisible dans ce fichier. " +
+                    "Une capture d'écran nette du QR fonctionne mieux qu'une photo.")
+                else importer(texte, nomCarte.text.toString())
+            }
+        }
+    }
+
+    private fun lireQr(uri: android.net.Uri): String? {
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+        var echelle = 1
+        while (maxOf(options.outWidth, options.outHeight) / echelle > 2000) echelle *= 2
+        val image = contentResolver.openInputStream(uri)!!.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = echelle })
+        } ?: return null
+        val pixels = IntArray(image.width * image.height)
+        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        val source = com.google.zxing.RGBLuminanceSource(image.width, image.height, pixels)
+        val indices = mapOf(com.google.zxing.DecodeHintType.TRY_HARDER to true,
+            com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE))
+        val lecteur = com.google.zxing.MultiFormatReader()
+        return runCatching { lecteur.decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source)), indices).text }
+            .recoverCatching { lecteur.decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.GlobalHistogramBinarizer(source)), indices).text }
+            .getOrNull()
+    }
+
     @Deprecated("API de l'Activity du cadre Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == CHOIX_CARTE) {
+            if (resultCode == RESULT_OK) data?.data?.let { lireCarte(it) }
+            return
+        }
         val r = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (r == null) { super.onActivityResult(requestCode, resultCode, data); return }
         val contenu = r.contents ?: return
@@ -89,4 +142,6 @@ class AjoutActivity : EcranNkul() {
         startActivity(Intent(this, VerificationActivity::class.java).putExtra("peer_id", pid).putExtra("apres_ajout", true))
         finish()
     }
+
+    companion object { const val CHOIX_CARTE = 71 }
 }

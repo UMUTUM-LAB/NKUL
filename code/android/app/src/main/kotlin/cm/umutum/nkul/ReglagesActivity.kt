@@ -19,6 +19,8 @@ class ReglagesActivity : EcranNkul() {
     private lateinit var etatListe: android.widget.TextView
     private lateinit var etatBt: android.widget.TextView
     private lateinit var etatLora: android.widget.TextView
+    private lateinit var accuses: android.widget.Switch
+    private lateinit var correcteur: android.widget.Switch
     private lateinit var boutonBt: android.widget.Button
     private var btSouhaite = false
 
@@ -52,6 +54,19 @@ class ReglagesActivity : EcranNkul() {
                 if (s.isNotEmpty()) console("/relais serveur $s")
             }
         ))
+
+        accuses = interrupteur("Envoyer les confirmations de lecture",
+            "Vos correspondants voient ✓✓ lu quand vous avez lu leurs messages. Désactivé, ils ne voient " +
+                "que la remise (✓) — et vous ne voyez plus non plus quand ils vous lisent.") { oui ->
+            Noyau.async("regler", "messages.accuses_lecture", oui)
+        }
+        correcteur = interrupteur("Correcteur d'orthographe de NKUL",
+            "Souligne les fautes (français et anglais) sans rien envoyer à personne — pas même au " +
+                "correcteur du clavier. Prend effet à la prochaine ouverture de NKUL.") { oui ->
+            Noyau.async("regler", "ui.orthographe", oui)
+        }
+        racine.ajouter(encadre(titre("Messages"), accuses, sousTitre(accuses.tag as String),
+            correcteur, sousTitre(correcteur.tag as String)))
 
         etatBt = sousTitre("…")
         boutonBt = bouton("Activer le Bluetooth", principal = false) { basculerBluetooth() }
@@ -118,7 +133,20 @@ class ReglagesActivity : EcranNkul() {
         setContentView(defilant(racine))
     }
 
+    /** Un interrupteur avec son explication ; l'action ne part que sur un geste de l'utilisateur. */
+    private fun interrupteur(titre: String, explication: String, action: (Boolean) -> Unit) =
+        android.widget.Switch(this).apply {
+            text = titre
+            textSize = 15f
+            setTextColor(couleur(R.color.encre))
+            setPadding(0, dp(6), 0, dp(2))
+            tag = explication
+            setOnCheckedChangeListener { v, oui -> if (v.isPressed) action(oui) }
+        }
+
     override fun rafraichir() {
+        Noyau.async("reglage", "messages.accuses_lecture") { r -> accuses.isChecked = r.opt("valeur") != false }
+        Noyau.async("reglage", "ui.orthographe") { r -> correcteur.isChecked = r.opt("valeur") != false }
         majBluetooth()
         majLora()
         Noyau.async("commande", "/relais etat") { r -> etatRelais.text = if (r.ok()) r.optString("sortie") else r.erreur() }

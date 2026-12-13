@@ -15,7 +15,7 @@ val versionNoyau: String = Regex("__version__\\s*=\\s*\"([^\"]+)\"")
     .find(File(noyauSource, "__init__.py").readText())?.groupValues?.get(1) ?: "0.0.0"
 // Révision de l'application Android pour une même version du noyau : à
 // augmenter à chaque APK publié, pour qu'Android accepte la mise à jour.
-val revisionAndroid = 15
+val revisionAndroid = 16
 val versionCodeCalcule: Int = versionNoyau.split(".").map { it.toIntOrNull() ?: 0 }
     .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
     .let { it * 100 + revisionAndroid }
@@ -115,6 +115,7 @@ chaquopy {
             install("yarl==1.25.1")
             install("propcache==0.5.4")
             install("kademlia==2.2.3")
+            install("pyspellchecker==0.9.1")      // correcteur hors ligne (fr, en), comme sur PC
         }
     }
     sourceSets {

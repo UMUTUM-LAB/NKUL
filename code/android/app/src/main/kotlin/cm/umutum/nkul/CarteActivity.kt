@@ -37,7 +37,9 @@ class CarteActivity : EcranNkul() {
         racine.ajouter(cadre)
         infos = colonne(6)
         racine.ajouter(encadre(infos))
-        racine.ajouter(bouton("Partager le texte de ma carte") { partager() })
+        racine.ajouter(bouton("Partager l'image de ma carte") { image(partager = true) })
+        racine.ajouter(bouton("Enregistrer l'image dans la galerie", principal = false) { image(partager = false) })
+        racine.ajouter(bouton("Partager le texte de ma carte", principal = false) { partager() })
         racine.ajouter(bouton("Copier", principal = false) {
             getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Carte NKUL", texteCarte))
             bulle("Carte copiée.")
@@ -59,6 +61,8 @@ class CarteActivity : EcranNkul() {
         Noyau.async("moi") { r ->
             if (!r.ok()) return@async
             infos.removeAllViews()
+            nomMoi = r.optString("nom")
+            empreinteMoi = r.optString("empreinte")
             infos.ajouter(titre(r.optString("nom")))
             infos.ajouter(sousTitre("Empreinte"))
             infos.ajouter(texte(r.optString("empreinte"), 15f, R.color.accent_texte, mono = true))
@@ -68,6 +72,60 @@ class CarteActivity : EcranNkul() {
             if (adresse.isNotBlank() && adresse != "null") {
                 infos.ajouter(sousTitre("Adresse"))
                 infos.ajouter(texte(adresse, 13f, mono = true))
+            }
+        }
+    }
+
+    private var nomMoi = ""
+    private var empreinteMoi = ""
+
+    /**
+     * L'image de la carte, comme sur PC : nom, empreinte et code QR, lisible par
+     * un humain autant que par NKUL (PC ou téléphone : « Charger une carte »).
+     */
+    private fun image(partager: Boolean) {
+        if (texteCarte.isEmpty()) return
+        Noyau.fond {
+            val uri = runCatching {
+                val l = 1000; val h = 680
+                val b = Bitmap.createBitmap(l, h, Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(b)
+                c.drawColor(Color.rgb(228, 233, 229))
+                val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                p.color = Color.rgb(20, 83, 94); c.drawRect(0f, 0f, l.toFloat(), 90f, p)
+                p.color = Color.WHITE; p.textSize = 40f; p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                c.drawText("NKUL — carte d'identité", 40f, 60f, p)
+                p.color = Color.rgb(16, 21, 25); p.textSize = 44f
+                c.drawText(nomMoi.take(22), 40f, 170f, p)
+                p.typeface = android.graphics.Typeface.DEFAULT; p.textSize = 24f; p.color = Color.rgb(90, 102, 114)
+                c.drawText("Empreinte", 40f, 230f, p)
+                p.typeface = android.graphics.Typeface.MONOSPACE; p.textSize = 30f; p.color = Color.rgb(20, 83, 94)
+                empreinteMoi.chunked(24).forEachIndexed { n, morceau -> c.drawText(morceau, 40f, 272f + n * 40f, p) }
+                p.typeface = android.graphics.Typeface.DEFAULT; p.textSize = 22f; p.color = Color.rgb(90, 102, 114)
+                listOf("Chargez cette image dans NKUL", "(« Ajouter » › « Charger une carte »),",
+                    "puis comparez les six mots de vive voix.").forEachIndexed { n, ligne ->
+                    c.drawText(ligne, 40f, 560f + n * 32f, p)
+                }
+                val code = qr(texteCarte, 520)
+                c.drawBitmap(code, null, android.graphics.Rect(450, 120, 970, 640), null)
+                val valeurs = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "Carte NKUL — ${nomMoi.ifBlank { "moi" }}.png")
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                    if (android.os.Build.VERSION.SDK_INT >= 29)
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/NKUL")
+                }
+                val u = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, valeurs)!!
+                contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                u
+            }.getOrNull()
+            Noyau.ecran {
+                when {
+                    uri == null -> bulle("Image impossible à enregistrer.")
+                    partager -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        "Partager ma carte NKUL"))
+                    else -> bulle("Carte enregistrée dans la galerie (Images › NKUL).")
+                }
             }
         }
     }

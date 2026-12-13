@@ -58,7 +58,7 @@ jobs:
         run: |
           mkdir -p rapport
           python -m pip install -q PyNaCl==1.5.0 cryptography==42.0.8 cbor2==5.9.0 aiohttp==3.10.10 multidict==6.1.0 \
-            frozenlist==1.5.0 yarl==1.25.1 propcache==0.5.4 argon2-cffi==25.1.0 argon2-cffi-bindings==21.2.0 kademlia==2.2.3
+            frozenlist==1.5.0 yarl==1.25.1 pyspellchecker==0.9.1 propcache==0.5.4 argon2-cffi==25.1.0 argon2-cffi-bindings==21.2.0 kademlia==2.2.3
           cd code
           PYTHONPATH=nkul:android/app/src/main/python timeout 600 python -c \
             "from nkul_android import autotest; autotest.lancer()" 2>&1 | grep "AUTOTEST" | tee ../rapport/pc.txt

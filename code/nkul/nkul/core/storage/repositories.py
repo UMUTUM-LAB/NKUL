@@ -188,6 +188,10 @@ class MessageRepository:
         row = self.db.query_one("SELECT * FROM messages WHERE message_id = ?", (message_id,))
         return self._row(row) if row else None
 
+    def supprimer(self, message_id: str) -> bool:
+        """Supprime un message de cet appareil seulement (le correspondant garde le sien)."""
+        return self.db.execute("DELETE FROM messages WHERE message_id = ?", (message_id,)).rowcount > 0
+
     def changer_identifiant(self, ancien: str, nouveau: str) -> bool:
         """Un message réémis sous un nouvel identifiant (resynchronisation du cliquet)."""
         return self.db.execute("UPDATE messages SET message_id = ?, delivered = 0 WHERE message_id = ?",
