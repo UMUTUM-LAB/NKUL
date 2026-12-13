@@ -26,7 +26,7 @@ import threading
 
 from nkul.core.network import proximite
 
-UUID_NKUL = "6e6b756c-0000-4e4b-554c-424c55455431"     # « nkul » … « NKULBLUET1 »
+UUID_NKUL = proximite.UUID_NKUL                         # même service que le noyau
 NOM_SERVICE = "NKUL"
 
 

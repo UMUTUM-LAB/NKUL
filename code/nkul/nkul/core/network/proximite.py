@@ -30,6 +30,7 @@ import contextlib
 import secrets
 import socket
 import struct
+import sys
 import time
 from collections import OrderedDict
 
@@ -41,6 +42,9 @@ MAX_GARDEES = 300
 MAX_VUES = 5000
 TAILLE_MAX_TRAME = 2 * 1024 * 1024
 CANAL_BLUETOOTH = 5
+#: Service Bluetooth de NKUL (l'application Android l'enregistre ; son canal
+#: RFCOMM est attribué par Android, et se retrouve par SDP).
+UUID_NKUL = "6e6b756c-0000-4e4b-554c-424c55455431"
 
 PREFIXES = ("bt://", "sim://", "lora://", "maille://")
 
@@ -319,6 +323,21 @@ class LienBluetooth(_LienBase):
     # ----------------------------------------------------------- émission
 
     def _connecter_bloquant(self, adresse: str, cible, delai_s: float) -> socket.socket:
+        try:
+            return self._connecter_canal(cible, delai_s)
+        except OSError:
+            # Un téléphone Android n'écoute pas sur le canal fixe des PC : son
+            # service NKUL a un canal attribué par le système, qu'on lui demande
+            # par SDP (sous Linux, où Python ouvre le L2CAP).
+            if not sys.platform.startswith("linux") or hasattr(sys, "getandroidapilevel"):
+                raise
+            canal = canal_sdp(cible[0], UUID_NKUL)
+            if canal is None or canal == cible[1]:
+                raise
+            journal_bt(f"Bluetooth : {cible[0]} — service NKUL trouvé par SDP, canal {canal}")
+            return self._connecter_canal((cible[0], canal), delai_s)
+
+    def _connecter_canal(self, cible, delai_s: float) -> socket.socket:
         prise = self._nouvelle_prise()
         prise.settimeout(delai_s)
         try:
@@ -398,6 +417,84 @@ class LienBluetooth(_LienBase):
                 prise.close()
         self._connexions.clear()
         journal_bt("Bluetooth arrêté")
+
+
+# ------------------------------------------------------------------ SDP
+
+def _element_sdp(donnees: bytes, i: int):
+    """Un élément de données SDP → (type, valeur, position suivante)."""
+    entete = donnees[i]
+    type_, taille = entete >> 3, entete & 7
+    i += 1
+    if type_ == 0:
+        return 0, None, i
+    if taille < 5:
+        n = (1, 2, 4, 8, 16)[taille]
+    else:
+        largeur = (1, 2, 4)[taille - 5]
+        n = int.from_bytes(donnees[i:i + largeur], "big")
+        i += largeur
+    corps = donnees[i:i + n]
+    i += n
+    if type_ in (6, 7):                                  # séquence, alternative
+        elements, j = [], 0
+        while j < len(corps):
+            t, v, j = _element_sdp(corps, j)
+            elements.append((t, v))
+        return type_, elements, i
+    if type_ in (1, 2, 3):                               # entier, UUID
+        return type_, int.from_bytes(corps, "big"), i
+    return type_, bytes(corps), i
+
+
+def requete_sdp_canal(uuid_service: str, transaction: int = 1) -> bytes:
+    """ServiceSearchAttributeRequest : le ProtocolDescriptorList (0x0004) du service."""
+    uuid = bytes.fromhex(uuid_service.replace("-", ""))
+    motif = b"\x35\x11\x1c" + uuid                       # séquence { UUID 128 bits }
+    attributs = b"\x35\x03\x09\x00\x04"                   # séquence { attribut 0x0004 }
+    parametres = motif + b"\xff\xff" + attributs + b"\x00"
+    return struct.pack(">BHH", 0x06, transaction, len(parametres)) + parametres
+
+
+def lire_reponse_sdp_canal(reponse: bytes) -> int | None:
+    """Canal RFCOMM tiré d'une ServiceSearchAttributeResponse, ou None."""
+    if len(reponse) < 7 or reponse[0] != 0x07:
+        return None
+    longueur = struct.unpack(">H", reponse[5:7])[0]
+    listes = reponse[7:7 + longueur]
+    if not listes:
+        return None
+    _t, enregistrements, _i = _element_sdp(listes, 0)
+
+    def chercher(elements):
+        for t, v in elements or []:
+            if t == 6:
+                # { UUID 0x0003 (RFCOMM), entier canal }
+                if len(v) >= 2 and v[0][0] == 3 and v[0][1] == 0x0003 and v[1][0] == 1:
+                    return int(v[1][1])
+                trouve = chercher(v)
+                if trouve is not None:
+                    return trouve
+        return None
+    return chercher(enregistrements)
+
+
+def canal_sdp(mac: str, uuid_service: str, delai_s: float = 6) -> int | None:
+    """Demande à l'appareil le canal RFCOMM d'un service (Linux : L2CAP, PSM 1)."""
+    try:
+        prise = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
+    except (AttributeError, OSError):
+        return None
+    try:
+        prise.settimeout(delai_s)
+        prise.connect((mac, 1))
+        prise.send(requete_sdp_canal(uuid_service))
+        return lire_reponse_sdp_canal(prise.recv(4096))
+    except OSError:
+        return None
+    finally:
+        with contextlib.suppress(OSError):
+            prise.close()
 
 
 class LienSimule(_LienBase):
