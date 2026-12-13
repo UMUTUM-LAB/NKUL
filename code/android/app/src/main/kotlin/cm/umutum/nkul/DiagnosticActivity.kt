@@ -89,6 +89,8 @@ class DiagnosticActivity : Activity() {
             val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
             b.append("Téléphone : ${mi.availMem / 1048576} Mo libres sur ${mi.totalMem / 1048576} Mo" +
                 (if (mi.lowMemory) " — MÉMOIRE BASSE" else "") + "\n")
+            if (MoteurAudio.enMarche || MoteurAudio.trames > 0)
+                b.append("Appel : ${MoteurAudio.trames} trames du micro remises au noyau, ${MoteurAudio.perdues} abandonnées\n")
             b.append("Fils Java : ${Thread.getAllStackTraces().size} · écrans visibles : ${Noyau.ecransVisibles} · " +
                 "nœud ouvert : ${Noyau.ouvert}\n\n")
 

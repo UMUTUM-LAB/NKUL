@@ -153,19 +153,34 @@ except ImportError:                     # numpy absent (Android) : périphériqu
     SourceMicro = SortieHautParleur = None
 
 
+# Mesure du niveau du micro, appelée 50 fois par seconde : le choix de la
+# méthode est fait une fois pour toutes au chargement. (Un import raté n'est
+# pas mémorisé par Python : le retenter à chaque trame coûtait des
+# millisecondes — sur téléphone, plus que la trame elle-même.)
+try:
+    from .peripheriques import niveau_db as _niveau_numpy
+except ImportError:                     # Android : pas de numpy
+    _niveau_numpy = None
+try:
+    import audioop as _audioop          # C, présent jusqu'à Python 3.12
+except ImportError:
+    _audioop = None
+
+
 def _niveau_db(pcm: bytes) -> float:
     """Niveau efficace d'une trame en dBFS, avec ou sans numpy (Android)."""
-    try:
-        from .peripheriques import niveau_db
-        return niveau_db(pcm)
-    except ImportError:
-        import math
-        n = len(pcm) // 2
-        if n == 0:
-            return -100.0
+    if _niveau_numpy is not None:
+        return _niveau_numpy(pcm)
+    import math
+    n = len(pcm) // 2
+    if n == 0:
+        return -100.0
+    if _audioop is not None:
+        rms = _audioop.rms(pcm[:n * 2], 2) / 32768.0
+    else:
         echantillons = struct.unpack(f"<{n}h", pcm[:n * 2])
         rms = math.sqrt(sum(e * e for e in echantillons) / n) / 32768.0
-        return max(-100.0, 20 * math.log10(rms + 1e-10))
+    return max(-100.0, 20 * math.log10(rms + 1e-10))
 
 
 class AudioPipeline:

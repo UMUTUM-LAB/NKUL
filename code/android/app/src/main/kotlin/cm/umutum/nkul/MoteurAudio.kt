@@ -33,11 +33,17 @@ object MoteurAudio {
     private var micro: AudioRecord? = null
     private var sortie: AudioTrack? = null
     private var filMicro: Thread? = null
+    private var filMicroNoyau: Thread? = null
+    /** Trames du micro en attente du noyau : la lecture du micro n'attend jamais Python. */
+    private val fileMicro = java.util.concurrent.ArrayBlockingQueue<ByteArray>(25)
     private var filSon: Thread? = null
     private val effets = mutableListOf<android.media.audiofx.AudioEffect>()
     @Volatile var hautParleur = false
         private set
     @Volatile var trames = 0L
+        private set
+    /** Trames du micro abandonnées parce que le noyau ne suivait pas (diagnostic). */
+    @Volatile var perdues = 0L
         private set
 
     val enMarche: Boolean get() = actif
@@ -50,7 +56,7 @@ object MoteurAudio {
         am.mode = AudioManager.MODE_IN_COMMUNICATION
 
         val tailleMicro = maxOf(AudioRecord.getMinBufferSize(FREQUENCE, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT), OCTETS_TRAME * 4)
+            AudioFormat.ENCODING_PCM_16BIT) * 2, OCTETS_TRAME * 10)
         val m = try {
             AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, FREQUENCE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, tailleMicro)
@@ -62,7 +68,7 @@ object MoteurAudio {
         if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(session)?.let { it.enabled = true; effets += it }
 
         val tailleSon = maxOf(AudioTrack.getMinBufferSize(FREQUENCE, AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT), OCTETS_TRAME * 4)
+            AudioFormat.ENCODING_PCM_16BIT) * 2, OCTETS_TRAME * 6)
         val s = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -79,22 +85,35 @@ object MoteurAudio {
         sortie = s
         actif = true
         trames = 0
+        perdues = 0
         m.startRecording()
         s.play()
 
+        fileMicro.clear()
         filMicro = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            val tampon = ByteArray(OCTETS_TRAME)
             while (actif) {
+                val tampon = ByteArray(OCTETS_TRAME)
                 var lus = 0
                 while (lus < OCTETS_TRAME && actif) {
                     val n = m.read(tampon, lus, OCTETS_TRAME - lus)
                     if (n <= 0) break
                     lus += n
                 }
-                if (lus == OCTETS_TRAME) { Noyau.audioMicro(tampon); trames++ }
+                if (lus == OCTETS_TRAME) {
+                    // File pleine (noyau en retard) : la plus ancienne trame cède sa place
+                    if (!fileMicro.offer(tampon)) { fileMicro.poll(); fileMicro.offer(tampon); perdues++ }
+                }
             }
         }, "nkul-micro").apply { start() }
+        filMicroNoyau = Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            while (actif) {
+                val t = fileMicro.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                Noyau.audioMicro(t)
+                trames++
+            }
+        }, "nkul-micro-noyau").apply { start() }
 
         filSon = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -113,6 +132,8 @@ object MoteurAudio {
         if (!actif) return
         actif = false
         runCatching { filMicro?.join(300) }
+        runCatching { filMicroNoyau?.join(300) }
+        fileMicro.clear()
         runCatching { filSon?.join(300) }
         runCatching { micro?.stop() }; runCatching { micro?.release() }
         runCatching { sortie?.stop() }; runCatching { sortie?.release() }
