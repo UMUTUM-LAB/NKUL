@@ -44,6 +44,8 @@ object Noyau {
     fun demarrer(ctx: Context) {
         if (::appli.isInitialized && pont != null) return
         appli = ctx.applicationContext
+        // libopus (appels) chargée dans le processus : Python la retrouve par son nom
+        runCatching { System.loadLibrary("opus") }
         if (!Python.isStarted()) Python.start(AndroidPlatform(appli))
         pont = Python.getInstance().getModule("nkul_android.pont")
     }

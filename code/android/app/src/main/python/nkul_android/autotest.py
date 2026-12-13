@@ -107,6 +107,12 @@ def _eprouver_appel(pont, j, bk, beta, beta_f, beta_id) -> str:
         j(pont.raccrocher(""))
         return "échec (jamais actif)"
 
+    def codec(k):
+        session = k.active_call()
+        voix = (getattr(session, "media", None) or {}).get("audio") if session else None
+        return "opus" if voix is not None and voix.opus_sortant else "pcm"
+    codec_alpha = pont._dans_boucle(codec, pont._noyau())
+
     # Le « moteur Kotlin » d'Alpha : 3 s de voix envoyée et de son reçu
     ton, entendues = _ton(440), 0
     for _ in range(150):
@@ -118,7 +124,7 @@ def _eprouver_appel(pont, j, bk, beta, beta_f, beta_id) -> str:
     time.sleep(0.5)
     fini = not (j(pont.appel_en_cours()).get("appel") or {}).get("actif")
     if entendues > 10 and sortie_beta.fortes > 10 and fini:
-        return f"ok (Alpha entend {entendues} trames, Bêta {sortie_beta.fortes})"
+        return f"ok ({codec_alpha} · Alpha entend {entendues} trames, Bêta {sortie_beta.fortes})"
     return f"échec (Alpha entend {entendues}, Bêta {sortie_beta.fortes}, raccroché {fini})"
 
 

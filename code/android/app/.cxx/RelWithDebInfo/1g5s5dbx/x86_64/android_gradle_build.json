@@ -1,0 +1,39 @@
+{
+  "buildFiles": [
+    "/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-src/CMakeLists.txt",
+    "/home/claude/nkul/code/android/app/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/android-sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/android-sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "opus::@36a7f2979fa5c8bed281": {
+      "toolchain": "toolchain",
+      "abi": "x86_64",
+      "artifactName": "opus",
+      "output": "/home/claude/nkul/code/android/app/build/intermediates/cxx/RelWithDebInfo/1g5s5dbx/obj/x86_64/libopus.so",
+      "runtimeFiles": []
+    }
+  },
+  "toolchains": {
+    "toolchain": {
+      "cCompilerExecutable": "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang.lld",
+      "cppCompilerExecutable": "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++.lld"
+    }
+  },
+  "cFileExtensions": [
+    "c"
+  ],
+  "cppFileExtensions": []
+}

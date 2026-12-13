@@ -1,0 +1,3 @@
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/CMakeFiles/opus-populate.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/CMakeFiles/edit_cache.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/CMakeFiles/rebuild_cache.dir

@@ -1,0 +1,13 @@
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/edit_cache.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/rebuild_cache.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/list_install_components.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/install.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/install/local.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/install/strip.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/opus.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/edit_cache.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/rebuild_cache.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/list_install_components.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/install.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/install/local.dir
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-build/CMakeFiles/install/strip.dir

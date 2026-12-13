@@ -20,6 +20,7 @@ import asyncio
 import collections
 import json
 import shlex
+import os
 import threading
 import time
 import traceback
@@ -205,6 +206,9 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
         def preparer_android(noyau_pret) -> None:
             # Micro et haut-parleur d'Android ; leur traitement de la voix
             # (annulation d'écho, réduction de bruit) remplace celui du noyau.
+            # libopus de l'application (NKUL_OPUS : autre nom, pour les épreuves sur PC)
+            from nkul.core.media import codecs as _codecs
+            _codecs.BIBLIOTHEQUE_OPUS = os.environ.get("NKUL_OPUS", "libopus.so")
             from . import audio, bluetooth, lora
             audio.brancher(noyau_pret)
             bluetooth.brancher(noyau_pret)

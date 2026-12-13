@@ -1,0 +1,2 @@
+/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-src/CMakeLists.txt
+/home/claude/nkul/code/android/app/src/main/cpp/CMakeLists.txt

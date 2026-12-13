@@ -1,0 +1,383 @@
+The target system is: Android - 1 - x86_64
+The host system is: Linux - 6.18.44-fc-v1607 - x86_64
+Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+Compiler: /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang 
+Build flags: -g;-DANDROID;-fdata-sections;-ffunction-sections;-funwind-tables;-fstack-protector-strong;-no-canonical-prefixes;-D__BIONIC_NO_PAGE_SIZE_MACRO;-D_FORTIFY_SOURCE=2;-Wformat;-Werror=format-security;
+Id flags: -c;--target=x86_64-none-linux-android26 
+
+The output was:
+0
+
+
+Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "CMakeCCompilerId.o"
+
+The C compiler identification is Clang, found in "/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/3.22.1-g37088a8/CompilerIdC/CMakeCCompilerId.o"
+
+Detecting C compiler ABI info compiled with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_ae0e7 && [1/2] Building C object CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o
+Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+Target: x86_64-none-linux-android26
+Thread model: posix
+InstalledDir: /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin
+ (in-process)
+ "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" -cc1 -triple x86_64-none-linux-android26 -emit-obj -mrelax-all -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -target-feature +sse4.2 -target-feature +popcnt -target-feature +cx16 -tune-cpu generic -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -fdebug-compilation-dir=/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp -resource-dir /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18 -dependency-file CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o.d -MT CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o -sys-header-deps -D ANDROID -D __BIONIC_NO_PAGE_SIZE_MACRO -D _FORTIFY_SOURCE=2 -isysroot /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include -internal-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android -internal-externc-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -Wformat -ferror-limit 19 -femulated-tls -stack-protector 2 -fgnuc-version=4.2.1 -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o -x c /opt/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c
+clang -cc1 version 18.0.3 based upon LLVM 18.0.3 default target x86_64-unknown-linux-gnu
+ignoring nonexistent directory "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include"
+ignoring nonexistent directory "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"
+#include "..." search starts here:
+#include <...> search starts here:
+ /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include
+ /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android
+ /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include
+End of search list.
+[2/2] Linking C executable cmTC_ae0e7
+Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+Target: x86_64-none-linux-android26
+Thread model: posix
+InstalledDir: /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin
+ "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld" --sysroot=/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -z now -z relro --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /system/bin/linker64 -o cmTC_ae0e7 /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtbegin_dynamic.o -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64 -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26 -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib -z max-page-size=16384 --build-id=sha1 --no-rosegment --no-undefined-version --fatal-warnings --no-undefined CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl -lc /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtend_android.o
+
+
+
+Parsed C implicit include dir info from above output: rv=done
+  found start of include info
+  found start of implicit include info
+    add: [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include]
+    add: [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android]
+    add: [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  end of search list found
+  collapse include dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include]
+  collapse include dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android]
+  collapse include dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  implicit include dirs: [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include;/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android;/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+
+
+Parsed C implicit link information from above output:
+  link line regex: [^( *|.*[/\])(ld\.lld|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\]+-)?ld|collect2)[^/\]*( |$)]
+  ignore line: [Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp]
+  ignore line: []
+  ignore line: [Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_ae0e7 && [1/2] Building C object CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o]
+  ignore line: [Android (12470979  +pgo  +bolt  +lto  +mlgo  based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)]
+  ignore line: [Target: x86_64-none-linux-android26]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  ignore line: [ (in-process)]
+  ignore line: [ "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" -cc1 -triple x86_64-none-linux-android26 -emit-obj -mrelax-all -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -pic-is-pie -mframe-pointer=all -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu x86-64 -target-feature +sse4.2 -target-feature +popcnt -target-feature +cx16 -tune-cpu generic -debug-info-kind=constructor -dwarf-version=4 -debugger-tuning=gdb -fdebug-compilation-dir=/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp -v -ffunction-sections -fdata-sections -fcoverage-compilation-dir=/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp -resource-dir /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18 -dependency-file CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o.d -MT CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o -sys-header-deps -D ANDROID -D __BIONIC_NO_PAGE_SIZE_MACRO -D _FORTIFY_SOURCE=2 -isysroot /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -internal-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include -internal-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include -internal-externc-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android -internal-externc-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include -internal-externc-isystem /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -Wformat -ferror-limit 19 -femulated-tls -stack-protector 2 -fgnuc-version=4.2.1 -D__GCC_HAVE_DWARF2_CFI_ASM=1 -o CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o -x c /opt/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c]
+  ignore line: [clang -cc1 version 18.0.3 based upon LLVM 18.0.3 default target x86_64-unknown-linux-gnu]
+  ignore line: [ignoring nonexistent directory "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/local/include"]
+  ignore line: [ignoring nonexistent directory "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/include"]
+  ignore line: [#include "..." search starts here:]
+  ignore line: [#include <...> search starts here:]
+  ignore line: [ /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/include]
+  ignore line: [ /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/x86_64-linux-android]
+  ignore line: [ /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include]
+  ignore line: [End of search list.]
+  ignore line: [[2/2] Linking C executable cmTC_ae0e7]
+  ignore line: [Android (12470979  +pgo  +bolt  +lto  +mlgo  based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)]
+  ignore line: [Target: x86_64-none-linux-android26]
+  ignore line: [Thread model: posix]
+  ignore line: [InstalledDir: /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin]
+  link line: [ "/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld" --sysroot=/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -z now -z relro --hash-style=gnu --eh-frame-hdr -m elf_x86_64 -pie -dynamic-linker /system/bin/linker64 -o cmTC_ae0e7 /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtbegin_dynamic.o -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64 -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26 -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android -L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib -z max-page-size=16384 --build-id=sha1 --no-rosegment --no-undefined-version --fatal-warnings --no-undefined CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl -lc /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a -l:libunwind.a -ldl /opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtend_android.o]
+    arg [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld] ==> ignore
+    arg [--sysroot=/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot] ==> ignore
+    arg [-znow] ==> ignore
+    arg [-zrelro] ==> ignore
+    arg [--hash-style=gnu] ==> ignore
+    arg [--eh-frame-hdr] ==> ignore
+    arg [-m] ==> ignore
+    arg [elf_x86_64] ==> ignore
+    arg [-pie] ==> ignore
+    arg [-dynamic-linker] ==> ignore
+    arg [/system/bin/linker64] ==> ignore
+    arg [-o] ==> ignore
+    arg [cmTC_ae0e7] ==> ignore
+    arg [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtbegin_dynamic.o] ==> obj [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtbegin_dynamic.o]
+    arg [-L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64] ==> dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64]
+    arg [-L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26] ==> dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26]
+    arg [-L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android] ==> dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android]
+    arg [-L/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+    arg [-zmax-page-size=16384] ==> ignore
+    arg [--build-id=sha1] ==> ignore
+    arg [--no-rosegment] ==> ignore
+    arg [--no-undefined-version] ==> ignore
+    arg [--fatal-warnings] ==> ignore
+    arg [--no-undefined] ==> ignore
+    arg [CMakeFiles/cmTC_ae0e7.dir/CMakeCCompilerABI.c.o] ==> ignore
+    arg [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a] ==> lib [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [-lc] ==> lib [c]
+    arg [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a] ==> lib [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+    arg [-l:libunwind.a] ==> lib [-l:libunwind.a]
+    arg [-ldl] ==> lib [dl]
+    arg [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtend_android.o] ==> obj [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtend_android.o]
+  remove lib [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+  remove lib [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64-android.a]
+  collapse library dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64]
+  collapse library dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26]
+  collapse library dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android]
+  collapse library dir [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib] ==> [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit libs: [-l:libunwind.a;dl;c;-l:libunwind.a;dl]
+  implicit objs: [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtbegin_dynamic.o;/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26/crtend_android.o]
+  implicit dirs: [/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/x86_64;/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/26;/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android;/opt/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib]
+  implicit fwks: []
+
+
+Determining if the include file alloca.h exists passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_e039a && [1/2] Building C object CMakeFiles/cmTC_e039a.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_e039a
+
+
+
+Determining if the alloca exist passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_11ad2 && [1/2] Building C object CMakeFiles/cmTC_11ad2.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_11ad2
+
+
+File /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <alloca.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef alloca
+  return ((int*)(&alloca))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the function floor exists in the m passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_4d492 && [1/2] Building C object CMakeFiles/cmTC_4d492.dir/CheckFunctionExists.c.o
+/opt/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:7:3: warning: incompatible redeclaration of library function 'floor' [-Wincompatible-library-redeclaration]
+    7 |   CHECK_FUNCTION_EXISTS(void);
+      |   ^
+<command line>:4:31: note: expanded from macro 'CHECK_FUNCTION_EXISTS'
+    4 | #define CHECK_FUNCTION_EXISTS floor
+      |                               ^
+/opt/android-sdk/cmake/3.22.1/share/cmake-3.22/Modules/CheckFunctionExists.c:7:3: note: 'floor' is a builtin with type 'double (double)'
+<command line>:4:31: note: expanded from macro 'CHECK_FUNCTION_EXISTS'
+    4 | #define CHECK_FUNCTION_EXISTS floor
+      |                               ^
+1 warning generated.
+[2/2] Linking C executable cmTC_4d492
+
+
+
+Determining if the lrintf exist passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_36ec8 && [1/2] Building C object CMakeFiles/cmTC_36ec8.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_36ec8
+
+
+File /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef lrintf
+  return ((int*)(&lrintf))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the lrint exist passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_93c3f && [1/2] Building C object CMakeFiles/cmTC_93c3f.dir/CheckSymbolExists.c.o
+[2/2] Linking C executable cmTC_93c3f
+
+
+File /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp/CheckSymbolExists.c:
+/* */
+#include <math.h>
+
+int main(int argc, char** argv)
+{
+  (void)argv;
+#ifndef lrint
+  return ((int*)(&lrint))[argc];
+#else
+  (void)argc;
+  return 0;
+#endif
+}
+Determining if the include file cpuid.h exists passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_969b2 && [1/2] Building C object CMakeFiles/cmTC_969b2.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_969b2
+
+
+
+Determining if the include file xmmintrin.h exists passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_dbb7d && [1/2] Building C object CMakeFiles/cmTC_dbb7d.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_dbb7d
+
+
+
+Performing C SOURCE FILE Test SSE1_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_e5ef2 && [1/2] Building C object CMakeFiles/cmTC_e5ef2.dir/src.c.o
+[2/2] Linking C executable cmTC_e5ef2
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file emmintrin.h exists passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_17b12 && [1/2] Building C object CMakeFiles/cmTC_17b12.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_17b12
+
+
+
+Performing C SOURCE FILE Test SSE2_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_ff485 && [1/2] Building C object CMakeFiles/cmTC_ff485.dir/src.c.o
+[2/2] Linking C executable cmTC_ff485
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file smmintrin.h exists passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_becb5 && [1/2] Building C object CMakeFiles/cmTC_becb5.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_becb5
+
+
+
+Performing C SOURCE FILE Test SSE4_1_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_09873 && [1/2] Building C object CMakeFiles/cmTC_09873.dir/src.c.o
+[2/2] Linking C executable cmTC_09873
+
+
+Source file was:
+int main(void) { return 0; }
+Determining if the include file immintrin.h exists passed with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_42efa && [1/2] Building C object CMakeFiles/cmTC_42efa.dir/CheckIncludeFile.c.o
+[2/2] Linking C executable cmTC_42efa
+
+
+
+Performing C SOURCE FILE Test AVX2_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_98f8a && [1/2] Building C object CMakeFiles/cmTC_98f8a.dir/src.c.o
+[2/2] Linking C executable cmTC_98f8a
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test FAST_MATH_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_6df7c && [1/2] Building C object CMakeFiles/cmTC_6df7c.dir/src.c.o
+[2/2] Linking C executable cmTC_6df7c
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test STACK_PROTECTOR_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_266ea && [1/2] Building C object CMakeFiles/cmTC_266ea.dir/src.c.o
+[2/2] Linking C executable cmTC_266ea
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test HIDDEN_VISIBILITY_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_349ca && [1/2] Building C object CMakeFiles/cmTC_349ca.dir/src.c.o
+[2/2] Linking C executable cmTC_349ca
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wall_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_e7c5e && [1/2] Building C object CMakeFiles/cmTC_e7c5e.dir/src.c.o
+[2/2] Linking C executable cmTC_e7c5e
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test W_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_a57b9 && [1/2] Building C object CMakeFiles/cmTC_a57b9.dir/src.c.o
+[2/2] Linking C executable cmTC_a57b9
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wstrictprototypes_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_b2dd6 && [1/2] Building C object CMakeFiles/cmTC_b2dd6.dir/src.c.o
+[2/2] Linking C executable cmTC_b2dd6
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wextra_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_6dcfb && [1/2] Building C object CMakeFiles/cmTC_6dcfb.dir/src.c.o
+[2/2] Linking C executable cmTC_6dcfb
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wcastalign_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_c1df3 && [1/2] Building C object CMakeFiles/cmTC_c1df3.dir/src.c.o
+[2/2] Linking C executable cmTC_c1df3
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wnestedexterns_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_96fea && [1/2] Building C object CMakeFiles/cmTC_96fea.dir/src.c.o
+[2/2] Linking C executable cmTC_96fea
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test Wshadow_SUPPORTED succeeded with the following output:
+Change Dir: /home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/opt/android-sdk/cmake/3.22.1/bin/ninja cmTC_1839c && [1/2] Building C object CMakeFiles/cmTC_1839c.dir/src.c.o
+[2/2] Linking C executable cmTC_1839c
+
+
+Source file was:
+int main(void) { return 0; }

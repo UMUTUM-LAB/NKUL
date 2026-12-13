@@ -1,0 +1,21 @@
+# ninja log v5
+0	17	1797134047180809525	opus-populate-prefix/src/opus-populate-stamp/opus-populate-mkdir	a812830b91e674ed
+0	17	1797134047180809525	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-mkdir	a812830b91e674ed
+17	1929	1797134049095073757	opus-populate-prefix/src/opus-populate-stamp/opus-populate-download	be603cd3f3bc1c7
+17	1929	1797134049095073757	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-download	be603cd3f3bc1c7
+1929	1937	1797134049100809639	opus-populate-prefix/src/opus-populate-stamp/opus-populate-update	c957c626ad92b437
+1929	1937	1797134049100809639	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-update	c957c626ad92b437
+1937	1942	1797134049104809639	opus-populate-prefix/src/opus-populate-stamp/opus-populate-patch	8d4a355531fd70d8
+1937	1942	1797134049104809639	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-patch	8d4a355531fd70d8
+1942	1950	1797134049112809640	opus-populate-prefix/src/opus-populate-stamp/opus-populate-configure	541c5286021ee0b9
+1942	1950	1797134049112809640	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-configure	541c5286021ee0b9
+1950	1954	1797134049116809640	opus-populate-prefix/src/opus-populate-stamp/opus-populate-build	5df3c06f6c0b5de2
+1950	1954	1797134049116809640	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-build	5df3c06f6c0b5de2
+1954	1959	1797134049124809641	opus-populate-prefix/src/opus-populate-stamp/opus-populate-install	d242ca4fda41f247
+1954	1959	1797134049124809641	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-install	d242ca4fda41f247
+1959	1965	1797134049128809641	opus-populate-prefix/src/opus-populate-stamp/opus-populate-test	147343122f7921e1
+1959	1965	1797134049128809641	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-test	147343122f7921e1
+1965	1972	1797134049136809641	CMakeFiles/opus-populate-complete	e4e55b7e791dacb5
+1965	1972	1797134049136809641	opus-populate-prefix/src/opus-populate-stamp/opus-populate-done	e4e55b7e791dacb5
+1965	1972	1797134049136809641	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/CMakeFiles/opus-populate-complete	e4e55b7e791dacb5
+1965	1972	1797134049136809641	/home/claude/nkul/code/android/app/.cxx/RelWithDebInfo/1g5s5dbx/x86_64/_deps/opus-subbuild/opus-populate-prefix/src/opus-populate-stamp/opus-populate-done	e4e55b7e791dacb5

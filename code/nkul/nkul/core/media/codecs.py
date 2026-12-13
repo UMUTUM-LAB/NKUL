@@ -92,8 +92,10 @@ def _eprouver_video(nom: str) -> bool:
 
 def _eprouver_opus() -> bool:
     try:
+        import math
+        import struct
         encodeur, decodeur = EncodeurOpus(), DecodeurOpus()
-        pcm = (np.sin(np.arange(320) * 0.2) * 8000).astype("<i2").tobytes()
+        pcm = struct.pack("<320h", *(int(math.sin(i * 0.2) * 8000) for i in range(320)))
         sortie = b""
         for _ in range(3):
             trame = encodeur.encoder(pcm)
@@ -110,6 +112,8 @@ def inventaire() -> dict[str, bool]:
     with _verrou:
         if _inventaire is None:
             resultat = {"opus": False, "jpeg": cv2 is not None}
+            if not HAS_AV and BIBLIOTHEQUE_OPUS:
+                resultat["opus"] = _eprouver_opus()      # libopus fournie par l'hôte
             if HAS_AV:
                 resultat["opus"] = _eprouver_opus()
                 for nom in _ENCODEURS:
@@ -147,7 +151,7 @@ FREQUENCE_OPUS = 16_000
 ECHANTILLONS_OPUS = 320                     # 20 ms
 
 
-class EncodeurOpus:
+class _EncodeurOpusAv:
     """Opus en mode voix, débit réglable en cours d'appel."""
 
     def __init__(self, debit: int = 24_000) -> None:
@@ -185,7 +189,7 @@ class EncodeurOpus:
         return b"".join(bytes(p) for p in paquets)
 
 
-class DecodeurOpus:
+class _DecodeurOpusAv:
     def __init__(self) -> None:
         self._ctx = av.CodecContext.create("libopus", "r")
         self._ctx.sample_rate = FREQUENCE_OPUS
@@ -202,6 +206,110 @@ class DecodeurOpus:
         if echantillons.dtype != np.int16:
             echantillons = np.clip(echantillons * 32767, -32768, 32767).astype(np.int16)
         return echantillons.reshape(-1)[:ECHANTILLONS_OPUS].astype("<i2").tobytes()
+
+
+# --------------------------------------------------- Opus par libopus native
+
+#: Bibliothèque Opus fournie par l'hôte quand PyAV est absent — l'application
+#: Android embarque sa propre libopus (« libopus.so »). Mêmes paquets Opus que
+#: PyAV : un téléphone et un PC s'échangent de l'Opus sans le savoir.
+BIBLIOTHEQUE_OPUS: str | None = None
+_libopus = None
+
+_OPUS_APPLICATION_VOIP = 2048
+_OPUS_SET_BITRATE = 4002
+_OPUS_SET_VBR = 4006
+_OPUS_SET_INBAND_FEC = 4012
+_OPUS_SET_PACKET_LOSS_PERC = 4014
+_OPUS_SET_SIGNAL = 4024
+_OPUS_SIGNAL_VOICE = 3001
+
+
+def _opus_natif():
+    global _libopus
+    if _libopus is None:
+        import ctypes
+        lib = ctypes.CDLL(BIBLIOTHEQUE_OPUS)
+        p, i, i32 = ctypes.c_void_p, ctypes.c_int, ctypes.c_int32
+        lib.opus_encoder_create.restype = p
+        lib.opus_encoder_create.argtypes = [i32, i, i, ctypes.POINTER(i)]
+        lib.opus_encode.restype = i32
+        lib.opus_encode.argtypes = [p, ctypes.c_char_p, i, ctypes.c_char_p, i32]
+        lib.opus_encoder_destroy.argtypes = [p]
+        lib.opus_decoder_create.restype = p
+        lib.opus_decoder_create.argtypes = [i32, i, ctypes.POINTER(i)]
+        lib.opus_decode.restype = i
+        lib.opus_decode.argtypes = [p, ctypes.c_char_p, i32, ctypes.c_char_p, i, i]
+        lib.opus_decoder_destroy.argtypes = [p]
+        lib.opus_encoder_ctl.restype = i
+        _libopus = lib
+    return _libopus
+
+
+class _EncodeurOpusNatif:
+    """Mêmes réglages que par PyAV : voix, 20 ms, débit variable, pertes 10 %."""
+
+    def __init__(self, debit: int = 24_000) -> None:
+        import ctypes
+        self._c = ctypes
+        lib = _opus_natif()
+        erreur = ctypes.c_int(0)
+        self._enc = lib.opus_encoder_create(FREQUENCE_OPUS, 1, _OPUS_APPLICATION_VOIP, ctypes.byref(erreur))
+        if not self._enc or erreur.value != 0:
+            raise OSError(f"opus_encoder_create : erreur {erreur.value}")
+        for requete, valeur in ((_OPUS_SET_VBR, 1), (_OPUS_SET_INBAND_FEC, 1),
+                                (_OPUS_SET_PACKET_LOSS_PERC, 10), (_OPUS_SET_SIGNAL, _OPUS_SIGNAL_VOICE)):
+            lib.opus_encoder_ctl(ctypes.c_void_p(self._enc), ctypes.c_int(requete), ctypes.c_int(valeur))
+        self._sortie = ctypes.create_string_buffer(1500)
+        self.debit = 0
+        self.regler_debit(debit)
+
+    def regler_debit(self, debit: int) -> None:
+        debit = max(6_000, min(64_000, int(debit)))
+        if abs(debit - self.debit) < 2_000 and self.debit:
+            return
+        self.debit = debit
+        _opus_natif().opus_encoder_ctl(self._c.c_void_p(self._enc), self._c.c_int(_OPUS_SET_BITRATE),
+                                       self._c.c_int(debit))
+
+    def encoder(self, pcm: bytes) -> bytes:
+        n = _opus_natif().opus_encode(self._enc, pcm, ECHANTILLONS_OPUS, self._sortie, 1500)
+        return self._sortie.raw[:n] if n > 0 else b""
+
+    def __del__(self) -> None:
+        if getattr(self, "_enc", None):
+            _opus_natif().opus_encoder_destroy(self._enc)
+            self._enc = None
+
+
+class _DecodeurOpusNatif:
+    def __init__(self) -> None:
+        import ctypes
+        erreur = ctypes.c_int(0)
+        self._dec = _opus_natif().opus_decoder_create(FREQUENCE_OPUS, 1, ctypes.byref(erreur))
+        if not self._dec or erreur.value != 0:
+            raise OSError(f"opus_decoder_create : erreur {erreur.value}")
+        self._pcm = ctypes.create_string_buffer(ECHANTILLONS_OPUS * 2 * 6)    # jusqu'à 120 ms
+
+    def decoder(self, trame: bytes) -> bytes | None:
+        n = _opus_natif().opus_decode(self._dec, trame, len(trame), self._pcm, ECHANTILLONS_OPUS * 6, 0)
+        if n <= 0:
+            return None
+        return self._pcm.raw[:min(n, ECHANTILLONS_OPUS) * 2]
+
+    def __del__(self) -> None:
+        if getattr(self, "_dec", None):
+            _opus_natif().opus_decoder_destroy(self._dec)
+            self._dec = None
+
+
+def EncodeurOpus(debit: int = 24_000):  # noqa: N802 — garde le nom de la classe d'avant
+    """Encodeur Opus : PyAV s'il est là, sinon la libopus de l'hôte."""
+    return _EncodeurOpusAv(debit) if HAS_AV else _EncodeurOpusNatif(debit)
+
+
+def DecodeurOpus():  # noqa: N802
+    return _DecodeurOpusAv() if HAS_AV else _DecodeurOpusNatif()
 
 
 # ==================================================================== image
