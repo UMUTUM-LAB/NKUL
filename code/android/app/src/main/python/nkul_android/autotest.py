@@ -132,6 +132,31 @@ def _eprouver_appel(pont, j, bk, beta, beta_f, beta_id) -> str:
             f"historique {historique[:1]})")
 
 
+def _eprouver_fichiers(pont, j, bk, beta, beta_id, base) -> str:
+    from pathlib import Path
+    alpha_id = j(pont.moi()).get("peer_id")
+    photo = Path(base) / "photo-essai.jpg"
+    photo.write_bytes(b"\xff\xd8\xff\xe0" + bytes(range(256)) * 40 + b"\xff\xd9")
+    beta(bk.send_file(alpha_id, photo))
+    recu = None
+    for _ in range(60):
+        elements = j(pont.fil(beta_id)).get("fil") or []
+        recu = next((e for e in elements if e.get("genre") == "fichier" and not e.get("sortant")), None)
+        if recu and recu.get("etat") == "complet":
+            break
+        time.sleep(0.25)
+    if not recu or recu.get("etat") != "complet":
+        return f"échec réception ({recu and recu.get('etat')})"
+    if Path(recu["chemin"]).read_bytes() != photo.read_bytes():
+        return "échec (contenu différent)"
+    vocal = Path(base) / "vocal-essai.ogg"
+    vocal.write_bytes(b"OggS" + bytes(2000))
+    r = j(pont.envoyer_media(beta_id, str(vocal), "vocal", 4.2, ""))
+    if not r.get("ok"):
+        return f"échec vocal ({r.get('erreur')})"
+    return f"ok (photo reçue {recu['taille']} octets · vocal envoyé)"
+
+
 def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
     """Rend le relevé complet (une ligne par étape) ; « AUTOTEST fin » à la fin."""
     sortie: list[str] = []
@@ -273,6 +298,10 @@ def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
         # les deux sens. Le micro et le haut-parleur d'Alpha sont alimentés
         # par la passerelle, comme le fait le moteur audio Kotlin.
         _log("appel", _eprouver_appel(pont, j, bk, beta, beta_f, beta_id), sortie)
+
+        # 14. Fichiers : Bêta envoie une photo à Alpha (réception côté Android),
+        # Alpha envoie un message vocal à Bêta (manifeste fourni par le téléphone).
+        _log("fichiers", _eprouver_fichiers(pont, j, bk, beta, beta_id, base), sortie)
     except Exception as e:  # noqa: BLE001
         import traceback
         _log("exception", f"{e.__class__.__name__}: {e} | {traceback.format_exc(limit=3)!r}", sortie)

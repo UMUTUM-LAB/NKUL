@@ -1,7 +1,11 @@
 // NKUL pour Android — © Metsiem Éric Gabriel
 package cm.umutum.nkul
 
+import android.Manifest
 import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -17,8 +21,11 @@ import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.SeekBar
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,13 +38,30 @@ class ConversationActivity : EcranNkul() {
     private var pair = ""
     private var groupe = ""
     private var fiche: JSONObject? = null
+    /** Le fil : messages, appels et fichiers rangés par date (comme sur PC). */
     private var messages: List<JSONObject> = emptyList()
-    private var transferts: List<JSONObject> = emptyList()
     private lateinit var liste: ListView
     private lateinit var saisie: EditText
     private lateinit var bandeau: LinearLayout
-    private lateinit var zoneFichiers: LinearLayout
     private val adaptateur = Adaptateur()
+    private var photoEnCours: File? = null
+    /** Vignettes de vidéo calculées sur le téléphone (quand l'envoyeur n'en a pas fourni). */
+    private val imagesVideo = HashMap<String, Bitmap?>()
+    // La ligne audio en cours de lecture, mise à jour deux fois par seconde
+    private var barreActive: SeekBar? = null
+    private var tempsActif: TextView? = null
+    private var boutonActif: ImageButton? = null
+    private val horloge = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tic = object : Runnable {
+        override fun run() {
+            if (LecteurAudio.enCours != null) {
+                barreActive?.let { it.max = maxOf(1, LecteurAudio.duree); it.progress = LecteurAudio.position }
+                tempsActif?.text = LecteurAudio.format(LecteurAudio.position) + " / " + LecteurAudio.format(LecteurAudio.duree)
+                boutonActif?.setImageResource(if (LecteurAudio.joue) R.drawable.ic_pause else R.drawable.ic_lecture)
+            }
+            horloge.postDelayed(this, 400)
+        }
+    }
 
     override fun construire() {
         pair = intent.getStringExtra("peer_id") ?: ""
@@ -56,12 +80,17 @@ class ConversationActivity : EcranNkul() {
             transcriptMode = AbsListView.TRANSCRIPT_MODE_ALWAYS_SCROLL
             setPadding(dp(10), dp(6), dp(10), dp(6))
             clipToPadding = false
-            setOnItemLongClickListener { _, _, pos, _ -> actionsMessage(messages[pos]); true }
+            setOnItemLongClickListener { _, _, pos, _ ->
+                val e = messages[pos]
+                when (e.optString("genre", "message")) {
+                    "fichier" -> actionsFichier(e)
+                    "appel" -> {}
+                    else -> actionsMessage(e)
+                }
+                true
+            }
         }
         racine.ajouter(liste, MATCH, 0, 1f)
-
-        zoneFichiers = colonne(6).apply { setPadding(dp(10), 0, dp(10), 0) }
-        racine.ajouter(zoneFichiers)
 
         val barre = ligne(8).apply {
             setPadding(dp(8), dp(6), dp(8), dp(8))
@@ -69,7 +98,7 @@ class ConversationActivity : EcranNkul() {
         }
         if (pair.isNotEmpty()) {
             barre.addView(boutonIcone(R.drawable.ic_joindre, "Joindre un fichier", null, R.color.accent_texte) {
-                choisirFichier()
+                choisirPieceJointe()
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         saisie = champ("Message").apply {
@@ -90,11 +119,18 @@ class ConversationActivity : EcranNkul() {
     override fun onResume() {
         super.onResume()
         Noyau.conversationVisible = pair.ifEmpty { groupe }
+        horloge.post(tic)
     }
 
     override fun onPause() {
         Noyau.conversationVisible = null
+        horloge.removeCallbacks(tic)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        LecteurAudio.arreter()
+        super.onDestroy()
     }
 
     override fun rafraichir() {
@@ -109,11 +145,8 @@ class ConversationActivity : EcranNkul() {
                 majBandeau(c)
                 invalidateOptionsMenu()
             }
-            Noyau.async("conversation", pair, 80) { r ->
-                if (r.ok()) { messages = (r.optJSONArray("messages") ?: JSONArray()).objets(); adaptateur.notifyDataSetChanged() }
-            }
-            Noyau.async("transferts", pair) { r ->
-                if (r.ok()) { transferts = (r.optJSONArray("transferts") ?: JSONArray()).objets(); majFichiers() }
+            Noyau.async("fil", pair, 80) { r ->
+                if (r.ok()) { messages = (r.optJSONArray("fil") ?: JSONArray()).objets(); adaptateur.notifyDataSetChanged() }
             }
         } else {
             Noyau.async("conversation_groupe", groupe, 80) { r ->
@@ -142,36 +175,6 @@ class ConversationActivity : EcranNkul() {
             else -> { bandeau.visibility = View.GONE; return }
         }
         bandeau.visibility = View.VISIBLE
-    }
-
-    private fun majFichiers() {
-        zoneFichiers.removeAllViews()
-        val utiles = transferts.filter {
-            val e = it.optString("etat")
-            e == "offert" || e == "accepté" || (e == "complet" && it.optString("sens") == "in")
-        }.takeLast(3)
-        for (t in utiles) {
-            val nom = t.optString("nom")
-            val taille = t.optLong("taille")
-            val etat = t.optString("etat")
-            val entrant = t.optString("sens") == "in"
-            val l = ligne(8).apply { setPadding(dp(12), dp(8), dp(12), dp(8)); background = fond(R.color.surface, 10, R.color.ligne) }
-            val desc = when {
-                etat == "offert" && entrant -> "📎 $nom (${tailleLibelle(taille)}) — proposé"
-                etat == "offert" -> "📎 $nom — en attente de réponse"
-                etat == "accepté" -> "📎 $nom — ${(t.optDouble("progres") * 100).toInt()} %"
-                else -> "📎 $nom — reçu"
-            }
-            l.ajouter(texte(desc, 13.5f).apply { maxLines = 2 }, 0, WRAP, 1f)
-            if (etat == "offert" && entrant) {
-                l.ajouter(bouton("Accepter") { repondre(t, true) }, WRAP)
-                l.ajouter(bouton("Refuser", principal = false) { repondre(t, false) }, WRAP)
-            } else if (etat == "complet") {
-                l.ajouter(bouton("Enregistrer", principal = false) { enregistrer(t) }, WRAP)
-            }
-            zoneFichiers.ajouter(l)
-        }
-        zoneFichiers.setPadding(dp(10), if (utiles.isEmpty()) 0 else dp(6), dp(10), if (utiles.isEmpty()) 0 else dp(6))
     }
 
     private fun repondre(t: JSONObject, oui: Boolean) =
@@ -206,9 +209,39 @@ class ConversationActivity : EcranNkul() {
         }
     }
 
-    private fun choisirFichier() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        startActivityForResult(i, CHOIX_FICHIER)
+    /** Joindre : prendre une photo, choisir dans la galerie, ou n'importe quel fichier. */
+    private fun choisirPieceJointe() {
+        val choix = arrayOf("Prendre une photo", "Photo ou vidéo de la galerie", "Fichier")
+        AlertDialog.Builder(this).setTitle("Joindre").setItems(choix) { _, n ->
+            when (n) {
+                0 -> prendrePhoto()
+                1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*")), CHOIX_FICHIER)
+                else -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*"), CHOIX_FICHIER)
+            }
+        }.show()
+    }
+
+    private fun prendrePhoto() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), DROIT_CAMERA); return
+        }
+        val dossier = File(cacheDir, "photos").apply { mkdirs() }
+        val nom = "photo_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.FRANCE).format(java.util.Date()) + ".jpg"
+        val f = File(dossier, nom)
+        photoEnCours = f
+        val i = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, FichiersProvider.uri(this, f))
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { startActivityForResult(i, PHOTO) }.onFailure { bulle("Aucun appareil photo disponible.") }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, droits: Array<out String>, resultats: IntArray) {
+        super.onRequestPermissionsResult(code, droits, resultats)
+        if (code == DROIT_CAMERA) {
+            if (resultats.firstOrNull() == PackageManager.PERMISSION_GRANTED) prendrePhoto()
+            else bulle("Sans l'appareil photo, choisissez une photo dans la galerie.")
+        }
     }
 
     @Deprecated("API de l'Activity du cadre Android")
@@ -216,6 +249,19 @@ class ConversationActivity : EcranNkul() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode == CHOIX_FICHIER && resultCode == RESULT_OK && uri != null) proposerFichier(uri)
+        if (requestCode == PHOTO) {
+            val f = photoEnCours
+            photoEnCours = null
+            if (resultCode == RESULT_OK && f != null && f.length() > 0) proposerChemin(f)
+            else f?.delete()
+        }
+    }
+
+    private fun proposerChemin(f: File) {
+        Noyau.async("envoyer_fichier", pair, f.absolutePath) { r ->
+            bulle(if (r.ok()) "Photo envoyée." else r.erreur())
+            rafraichir()
+        }
     }
 
     /** Le fichier choisi est recopié dans le cache, puis proposé au correspondant. */
@@ -312,6 +358,75 @@ class ConversationActivity : EcranNkul() {
         }.show()
     }
 
+    /** Appui long sur un fichier : ouvrir avec, enregistrer, partager. */
+    private fun actionsFichier(t: JSONObject) {
+        val chemin = t.optString("chemin")
+        val nom = t.optString("nom")
+        val present = chemin.isNotEmpty() && File(chemin).exists() && (t.optBoolean("sortant") || t.optString("etat") == "complet")
+        if (!present) { bulle("Le fichier n'est pas (encore) sur ce téléphone."); return }
+        val choix = arrayOf("Ouvrir avec…", "Enregistrer dans Téléchargements", "Partager")
+        AlertDialog.Builder(this).setTitle(nom).setItems(choix) { _, n ->
+            when (n) {
+                0 -> ouvrirAvec(chemin, nom)
+                1 -> enregistrer(t)
+                else -> partagerFichier(chemin, nom)
+            }
+        }.show()
+    }
+
+    /** Toucher un fichier : photo et vidéo dans NKUL, le reste avec l'application adaptée. */
+    private fun ouvrirFichier(t: JSONObject) {
+        val chemin = t.optString("chemin")
+        val nom = t.optString("nom")
+        val mime = t.optString("mime")
+        val nature = t.optString("nature")
+        val entrant = !t.optBoolean("sortant")
+        if (entrant && t.optString("etat") != "complet") return
+        if (chemin.isEmpty() || !File(chemin).exists()) { bulle("Fichier introuvable."); return }
+        when {
+            Images.estVideo(nom, mime, nature) -> LecteurVideoActivity.ouvrir(this, chemin,
+                if (entrant && nature == "video") t.optString("transfer_id") else null)
+            Images.estImage(nom, mime) -> startActivity(Intent(this, VisionneuseActivity::class.java).putExtra("chemin", chemin))
+            Images.estAudio(nom, mime, nature) -> lireAudio(t)
+            else -> ouvrirAvec(chemin, nom)
+        }
+    }
+
+    private fun lireAudio(t: JSONObject) {
+        val chemin = t.optString("chemin")
+        val deja = LecteurAudio.enCours == chemin
+        if (!LecteurAudio.basculer(chemin) { adaptateur.notifyDataSetChanged() }) {
+            bulle("Ce son ne peut pas être lu sur ce téléphone."); return
+        }
+        if (!deja && !t.optBoolean("sortant") && t.optString("nature").let { it == "vocal" || it == "repondeur" } &&
+            t.optInt("lu_a") == 0) Noyau.async("media_ecoute", t.optString("transfer_id"))
+        adaptateur.notifyDataSetChanged()
+    }
+
+    private fun vignetteVideo(t: JSONObject): Bitmap? {
+        val b64 = t.optString("vignette")
+        val cle = t.optString("transfer_id")
+        if (imagesVideo.containsKey(cle)) return imagesVideo[cle]
+        if (b64.isNotEmpty()) {
+            val o = runCatching { android.util.Base64.decode(b64, 0) }.getOrNull()
+            val b = o?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            imagesVideo[cle] = b
+            return b
+        }
+        val chemin = t.optString("chemin")
+        val pret = t.optBoolean("sortant") || t.optString("etat") == "complet"
+        if (!pret || chemin.isEmpty() || !File(chemin).exists()) return null
+        imagesVideo[cle] = null
+        Noyau.fond {
+            val b = runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try { r.setDataSource(chemin); r.getFrameAtTime(0) } finally { r.release() }
+            }.getOrNull()
+            Noyau.ecran { imagesVideo[cle] = b; if (b != null) adaptateur.notifyDataSetChanged() }
+        }
+        return null
+    }
+
     private fun transfererMessage(m: JSONObject) {
         Noyau.async("contacts") { r ->
             val gens = (r.optJSONArray("contacts") ?: JSONArray()).objets()
@@ -358,31 +473,49 @@ class ConversationActivity : EcranNkul() {
         override fun getView(p: Int, recyclee: View?, parent: ViewGroup?): View {
             val m = messages[p]
             val ctx = this@ConversationActivity
+            when (m.optString("genre", "message")) {
+                "appel" -> return ligneAppel(m)
+                "notice" -> return ctx.texte(m.optString("texte"), 12.5f, R.color.discret).apply {
+                    gravity = Gravity.CENTER; setPadding(dp(24), dp(6), dp(24), dp(6))
+                }
+            }
             val moi = m.optBoolean("sortant")
-            val boite = ctx.colonne(2).apply {
+            val boite = ctx.colonne(4).apply {
                 background = fond(if (moi) R.color.bulle_moi else R.color.bulle_lui, 14, if (moi) null else R.color.ligne)
                 setPadding(dp(12), dp(8), dp(12), dp(6))
             }
             if (groupe.isNotEmpty() && !moi) boite.ajouter(ctx.texte(m.optString("auteur"), 12.5f, R.color.accent_texte, gras = true))
-            val corps = when (m.optString("type")) {
-                "text" -> m.optString("texte")
-                else -> "📎 " + m.optString("texte").ifEmpty { m.optString("nature", "fichier") }
-            }
-            boite.ajouter(ctx.texte(corps, 15.5f).apply { setTextIsSelectable(true) })
             val meta = android.text.SpannableStringBuilder(heure(m.optDouble("heure")))
-            if (m.optLong("expire_a") > 0) meta.append("  ⏱")
-            if (moi && groupe.isEmpty()) {
-                // en attente · ✓ remis · ✓✓ lu — la convention du PC, en couleur
-                val (signe, couleurId) = when {
-                    m.optBoolean("lu") -> "✓✓ lu" to R.color.accent_texte
-                    m.optBoolean("remis") -> "✓" to R.color.ardoise
-                    else -> "en attente" to R.color.attente
+            if (m.optString("genre") == "fichier") {
+                corpsFichier(m, boite)
+                if (moi) {
+                    val etat = m.optString("etat")
+                    val (signe, couleurId) = when {
+                        m.optInt("lu_a") > 0 -> (if (Images.estVideo(m.optString("nom"), m.optString("mime"), m.optString("nature")))
+                            "✓✓ vu" else "✓✓ écouté") to R.color.accent_texte
+                        etat == "complet" -> "✓" to R.color.ardoise
+                        etat == "refusé" -> "refusé" to R.color.danger
+                        etat == "échoué" -> "échec" to R.color.danger
+                        else -> "en attente" to R.color.attente
+                    }
+                    coche(meta, signe, couleurId)
                 }
-                val debut = meta.length + 2
-                meta.append("  ").append(signe)
-                meta.setSpan(android.text.style.ForegroundColorSpan(couleur(couleurId)), debut, meta.length, 0)
-                meta.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), debut, meta.length, 0)
-                meta.setSpan(android.text.style.RelativeSizeSpan(1.25f), debut, meta.length, 0)
+            } else {
+                val corps = when (m.optString("type")) {
+                    "text" -> m.optString("texte")
+                    else -> "📎 " + m.optString("texte").ifEmpty { m.optString("nature", "fichier") }
+                }
+                boite.ajouter(ctx.texte(corps, 15.5f).apply { setTextIsSelectable(true) })
+                if (m.optLong("expire_a") > 0) meta.append("  ⏱")
+                if (moi && groupe.isEmpty()) {
+                    // en attente · ✓ remis · ✓✓ lu — la convention du PC, en couleur
+                    val (signe, couleurId) = when {
+                        m.optBoolean("lu") -> "✓✓ lu" to R.color.accent_texte
+                        m.optBoolean("remis") -> "✓" to R.color.ardoise
+                        else -> "en attente" to R.color.attente
+                    }
+                    coche(meta, signe, couleurId)
+                }
             }
             boite.ajouter(ctx.texte(meta, 11.5f, R.color.discret).apply { gravity = Gravity.END })
 
@@ -392,10 +525,144 @@ class ConversationActivity : EcranNkul() {
                 addView(boite, LinearLayout.LayoutParams(WRAP, WRAP))
             }
         }
+
+        private fun coche(meta: android.text.SpannableStringBuilder, signe: String, couleurId: Int) {
+            val debut = meta.length + 2
+            meta.append("  ").append(signe)
+            meta.setSpan(android.text.style.ForegroundColorSpan(couleur(couleurId)), debut, meta.length, 0)
+            meta.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), debut, meta.length, 0)
+            meta.setSpan(android.text.style.RelativeSizeSpan(1.25f), debut, meta.length, 0)
+        }
+
+        private fun ligneAppel(a: JSONObject): View {
+            val ctx = this@ConversationActivity
+            val sortant = a.optBoolean("sortant")
+            val issue = a.optString("issue")
+            val duree = a.optInt("duree_s")
+            val genre = if (a.optBoolean("video")) "Appel vidéo" else "Appel"
+            val (libelle, couleurId) = when {
+                duree > 0 -> "📞 $genre ${if (sortant) "émis" else "reçu"} · ${LecteurAudio.format(duree * 1000)}" to R.color.ardoise
+                !sortant && (issue == "manque" || issue == "manqué" || issue.isEmpty()) -> "📞 $genre manqué" to R.color.danger
+                issue == "refuse" || issue == "refusé" -> "📞 $genre refusé" to R.color.discret
+                else -> "📞 $genre ${if (sortant) "sans réponse" else "reçu"}" to R.color.discret
+            }
+            return ctx.texte("$libelle  ·  ${heure(a.optDouble("heure"))}", 12.5f, couleurId).apply {
+                gravity = Gravity.CENTER; setPadding(dp(24), dp(6), dp(24), dp(6))
+            }
+        }
+
+        /** Le contenu d'une bulle de fichier : photo, vidéo, son, ou document. */
+        private fun corpsFichier(t: JSONObject, boite: LinearLayout) {
+            val ctx = this@ConversationActivity
+            val nom = t.optString("nom")
+            val mime = t.optString("mime")
+            val nature = t.optString("nature")
+            val etat = t.optString("etat")
+            val chemin = t.optString("chemin")
+            val entrant = !t.optBoolean("sortant")
+            val present = chemin.isNotEmpty() && (!entrant || etat == "complet") && File(chemin).exists()
+            val largeur = dp(220)
+
+            when {
+                Images.estAudio(nom, mime, nature) && present -> {
+                    val l = ctx.ligne(6)
+                    val joue = LecteurAudio.enCours == chemin
+                    val b = ctx.boutonIcone(if (joue && LecteurAudio.joue) R.drawable.ic_pause else R.drawable.ic_lecture,
+                        "Lire", R.color.petrole) { lireAudio(t) }
+                    l.addView(b, LinearLayout.LayoutParams(dp(40), dp(40)))
+                    val col = ctx.colonne(0)
+                    val barre = SeekBar(ctx).apply {
+                        max = if (joue) maxOf(1, LecteurAudio.duree) else 1000
+                        progress = if (joue) LecteurAudio.position else 0
+                        isEnabled = joue
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(s: SeekBar, v: Int, parUtilisateur: Boolean) {
+                                if (parUtilisateur && LecteurAudio.enCours == chemin) LecteurAudio.aller(v)
+                            }
+                            override fun onStartTrackingTouch(s: SeekBar) {}
+                            override fun onStopTrackingTouch(s: SeekBar) {}
+                        })
+                    }
+                    col.ajouter(barre)
+                    val dureeS = t.optDouble("duree_s")
+                    val titre = when (nature) { "vocal" -> "Message vocal"; "repondeur" -> "Message du répondeur"; else -> nom }
+                    val temps = ctx.texte(if (joue) LecteurAudio.format(LecteurAudio.position) + " / " + LecteurAudio.format(LecteurAudio.duree)
+                        else titre + (if (dureeS > 0) " · " + LecteurAudio.format((dureeS * 1000).toInt()) else ""), 12f, R.color.ardoise)
+                        .apply { maxLines = 1 }
+                    col.ajouter(temps)
+                    l.ajouter(col, dp(170), WRAP)
+                    boite.ajouter(l)
+                    if (joue) { barreActive = barre; tempsActif = temps; boutonActif = b }
+                }
+                Images.estImage(nom, mime) && present -> {
+                    val img = Images.charger(chemin, 480)
+                    if (img != null) boite.ajouter(imageCliquable(img, largeur, null) { ouvrirFichier(t) })
+                    else boite.ajouter(ctx.texte("🖼 $nom", 15f))
+                }
+                Images.estVideo(nom, mime, nature) && (present || t.optString("vignette").isNotEmpty()) -> {
+                    val img = vignetteVideo(t)
+                    val dureeS = t.optDouble("duree_s")
+                    val legende = "▶" + (if (dureeS > 0) "  " + LecteurAudio.format((dureeS * 1000).toInt()) else "")
+                    if (img != null) boite.ajouter(imageCliquable(img, largeur, legende) { ouvrirFichier(t) })
+                    else boite.ajouter(ctx.texte("🎬 ${if (nature == "video") "Message vidéo" else nom}  $legende", 15f).apply {
+                        setOnClickListener { ouvrirFichier(t) }
+                    })
+                }
+                else -> {
+                    val icone = when {
+                        Images.estImage(nom, mime) -> "🖼"
+                        Images.estVideo(nom, mime, nature) -> "🎬"
+                        Images.estAudio(nom, mime, nature) -> "🎤"
+                        else -> "📄"
+                    }
+                    boite.ajouter(ctx.texte("$icone $nom", 15f, gras = true).apply {
+                        maxLines = 2
+                        if (present) setOnClickListener { ouvrirFichier(t) }
+                    })
+                }
+            }
+            if (!(Images.estAudio(nom, mime, nature) && present))
+                boite.ajouter(ctx.texte(tailleLibelle(t.optLong("taille")) + if (present && !Images.estImage(nom, mime) &&
+                    !Images.estVideo(nom, mime, nature)) "  ·  toucher pour ouvrir" else "", 11.5f, R.color.discret))
+            if (entrant) when (etat) {
+                "offert" -> {
+                    boite.ajouter(ctx.texte("Fichier proposé — à vous de l'accepter.", 12.5f, R.color.attente))
+                    val l = ctx.ligne(8)
+                    l.ajouter(ctx.bouton("Accepter") { repondre(t, true) }, WRAP)
+                    l.ajouter(ctx.bouton("Refuser", principal = false) { repondre(t, false) }, WRAP)
+                    boite.ajouter(l)
+                }
+                "accepté" -> boite.ajouter(android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000; progress = (t.optDouble("progres") * 1000).toInt()
+                }, largeur, WRAP)
+                "refusé" -> boite.ajouter(ctx.texte("Refusé.", 12.5f, R.color.discret))
+                "échoué" -> boite.ajouter(ctx.texte("Réception échouée.", 12.5f, R.color.danger))
+            }
+        }
+
+        private fun imageCliquable(img: Bitmap, largeur: Int, legende: String?, action: () -> Unit): View {
+            val ctx = this@ConversationActivity
+            val hauteur = (largeur * img.height / img.width.toFloat()).toInt().coerceIn(dp(90), dp(320))
+            val cadre = android.widget.FrameLayout(ctx)
+            cadre.addView(ImageView(ctx).apply {
+                setImageBitmap(img)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                background = fond(R.color.surface_alt, 10)
+            }, android.widget.FrameLayout.LayoutParams(largeur, hauteur))
+            if (legende != null) cadre.addView(ctx.texte(legende, 15f, R.color.blanc, gras = true).apply {
+                background = fond(R.color.voile, 18)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+            }, android.widget.FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+            cadre.setOnClickListener { action() }
+            return cadre
+        }
     }
 
     companion object {
         const val CHOIX_FICHIER = 41
+        const val PHOTO = 42
+        const val DROIT_CAMERA = 43
         fun tailleLibelle(o: Long): String = when {
             o < 1024 -> "$o o"
             o < 1024 * 1024 -> "${o / 1024} Ko"

@@ -217,6 +217,7 @@ class MainActivity : Activity() {
         intent.getStringExtra("peer_id")?.let {
             startActivity(Intent(this, ConversationActivity::class.java).putExtra("peer_id", it))
         }
+        if (Noyau.partageEnAttente != null) startActivity(Intent(this, PartageActivity::class.java).putExtra("reprise", true))
         finish()
     }
 

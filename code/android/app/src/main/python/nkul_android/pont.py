@@ -1112,3 +1112,77 @@ def transferer(message_id: str, vers: str) -> str:
     if m is None or m.msg_type != "text":
         return _err("Seuls les messages texte se transfèrent pour l'instant.")
     return envoyer(vers, m.content)
+
+
+# ------------------------------------------------------------------ fil complet
+
+def _fiche_fichier(t) -> dict:
+    m = t.manifest
+    import base64
+    return {"genre": "fichier", "transfer_id": t.transfer_id, "nom": m.name, "taille": m.size,
+            "mime": m.mime or "", "nature": getattr(m, "nature", "") or "", "duree_s": getattr(m, "duree_s", 0.0) or 0.0,
+            "sens": t.direction, "sortant": t.direction == "out", "etat": t.state,
+            "progres": round(t.progress, 3), "chemin": str(t.path) if t.path else "",
+            "heure": m.created_at, "lu_a": int(getattr(t, "lu_a", 0) or 0),
+            "largeur": getattr(m, "width", 0) or 0, "hauteur": getattr(m, "height", 0) or 0,
+            "vignette": base64.b64encode(m.thumbnail).decode() if getattr(m, "thumbnail", None) else ""}
+
+
+@_protege
+def fil(peer_id: str, limite: int = 80) -> str:
+    """
+    La conversation telle que le PC l'affiche : messages, appels et fichiers
+    (photos, vidéos, messages vocaux…) rangés par date.
+    """
+    k = _noyau()
+
+    def lire():
+        stockes = k.messages.conversation(peer_id, limit=int(limite))
+        k.lire_conversation(peer_id)
+        entrees = []
+        for m in stockes:
+            if m.msg_type == "file":
+                continue
+            e = _msg(m)
+            e["genre"] = "notice" if m.msg_type == "notice" else "message"
+            entrees.append(e)
+        debut = stockes[0].timestamp if len(stockes) >= int(limite) else 0
+        for a in k.historique_appels(peer_id, 200):
+            if a.get("debut", 0) >= debut:
+                entrees.append({"genre": "appel", "heure": a.get("debut"), "sortant": bool(a.get("sortant")),
+                                "issue": a.get("issue", ""), "duree_s": a.get("duree_s") or 0,
+                                "video": bool(a.get("video"))})
+        for t in k.transfers.all():
+            if t.peer_id == peer_id and not t.manifest.groupe_id and t.manifest.created_at >= debut:
+                entrees.append(_fiche_fichier(t))
+        entrees.sort(key=lambda e: e.get("heure") or 0)
+        return entrees
+    return _ok(fil=_dans_boucle(lire))
+
+
+@_protege
+def media_ecoute(transfer_id: str) -> str:
+    """Un message vocal ou vidéo reçu vient d'être écouté : l'expéditeur voit ✓✓."""
+    return _ok(note=_executer(_noyau().marquer_media_lu(transfer_id), 15))
+
+
+@_protege
+def envoyer_media(peer_id: str, chemin: str, nature: str, duree_s: float = 0.0, vignette_b64: str = "") -> str:
+    """
+    Message vocal (« vocal ») ou vidéo (« video ») enregistré par Android : même
+    format et même manifeste que sur PC — la durée et la vignette sont fournies
+    par le téléphone (PyAV n'est pas embarqué).
+    """
+    import base64
+    from pathlib import Path
+    from nkul.core.media import messages_media
+    k = _noyau()
+    origine_duree, origine_vignette = messages_media.duree, messages_media.vignette
+    vignette = base64.b64decode(vignette_b64) if vignette_b64 else None
+    messages_media.duree = lambda _c: float(duree_s)
+    messages_media.vignette = lambda _c, *a, **kw: vignette
+    try:
+        r = _executer(k.envoyer_message_media(peer_id, Path(chemin), nature), 120)
+    finally:
+        messages_media.duree, messages_media.vignette = origine_duree, origine_vignette
+    return _ok(transfer_id=r.get("transfer_id"))

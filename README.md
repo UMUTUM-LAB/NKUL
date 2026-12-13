@@ -34,10 +34,17 @@ ordinateur » — « Informations complémentaires » › « Exécuter quand mê
 
 **[NKUL pour Android — préversion d'essai](https://github.com/UMUTUM-LAB/NKUL/releases/tag/android-essai)** :
 installer `NKUL-<version>.apk` (autoriser l'installation depuis cette source
-quand Android le demande). Version 1 : messagerie complète — identité, ajout
-par code QR, six mots de vérification, messages, éphémères, fichiers,
-groupes, relais, console. Les appels, le Bluetooth et la LoRa viendront
-ensuite.
+quand Android le demande). Messagerie complète — identité, ajout par code
+QR ou par l'image d'une carte, six mots de vérification, messages avec
+accusés (✓ remis, ✓✓ lu), éphémères, emojis, correcteur d'orthographe hors
+ligne, groupes, relais, console — plus les appels vocaux (Opus), le
+Bluetooth et la radio LoRa (Meshtastic). Les fichiers s'affichent dans la
+conversation : photos, vidéos et sons se lisent sur place (visionneuse et
+lecteurs intégrés), les autres s'ouvrent avec l'application adaptée. On
+joint une photo prise sur le moment, une photo ou vidéo de la galerie ou
+n'importe quel fichier, et l'on peut « Partager » vers NKUL depuis les
+autres applications. Les messages vocaux et vidéo, puis les appels vidéo,
+viendront ensuite.
 
 C'est le même noyau Python que sous Windows et Linux, embarqué par Chaquopy,
 sous un écran Kotlin (`code/android/`). L'APK est fabriqué par

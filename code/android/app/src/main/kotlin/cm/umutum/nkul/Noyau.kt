@@ -37,6 +37,9 @@ object Noyau {
     @Volatile var conversationVisible: String? = null
     @Volatile var ecransVisibles = 0
 
+    /** Un partage reçu pendant que le nœud était fermé : repris après le déverrouillage. */
+    @Volatile var partageEnAttente: Partage? = null
+
     @Volatile var ouvert = false
         private set
 

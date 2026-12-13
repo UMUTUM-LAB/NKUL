@@ -19,6 +19,7 @@
     <color name="danger_doux">#F6E7E8</color>
     <color name="hors_ligne">#98A3AB</color>
     <color name="blanc">#FFFFFE</color>
+    <color name="voile">#99000000</color>
     <color name="barre_texte">#DDEBEE</color>
     <color name="empreinte">#A9C6CB</color>
     <color name="bulle_moi">#D7E5E7</color>

@@ -31,7 +31,10 @@ except Exception:                          # pragma: no cover
     HAS_AV = False
 
 from .devices import ECHANTILLONS_TRAME, FREQUENCE, niveau_sonore
-from .traitement import TraitementVoix
+try:
+    from .traitement import TraitementVoix
+except ImportError:                        # numpy absent (Android) : enregistrement par l'hôte
+    TraitementVoix = None
 
 DUREE_MAX_VOCAL_S = 180
 DUREE_MAX_VIDEO_S = 60
