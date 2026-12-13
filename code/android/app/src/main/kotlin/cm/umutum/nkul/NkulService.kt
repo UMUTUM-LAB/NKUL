@@ -135,6 +135,7 @@ class NkulService : Service() {
             runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_APPEL) }
             return
         }
+        if (type == "call.historique") { appelManque(ev); return }
         if (type != "message.received" && type != "group.message" && type != "transfer.offered") return
         val pair = ev.optString("peer_id")
         if (Noyau.ecransVisibles > 0 && Noyau.conversationVisible != null && Noyau.conversationVisible == pair) return
@@ -144,16 +145,48 @@ class NkulService : Service() {
             "transfer.offered" -> "Fichier proposé" to "Un correspondant vous propose un fichier."
             else -> "Message de groupe" to "Nouveau message dans un groupe."
         }
-        val n = Notification.Builder(this, CANAL_MESSAGES)
+        val b = Notification.Builder(this, CANAL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(titre)
             .setContentText(corps)
             .setStyle(Notification.BigTextStyle().bigText(corps))
             .setAutoCancel(true)
             .setContentIntent(ouvrirAppli(this, pair.ifEmpty { null }))
-            .build()
+        // Répondre sans ouvrir l'application, ou marquer comme lu
+        if (type == "message.received" && pair.isNotEmpty()) {
+            b.addAction(Notification.Action.Builder(null, "Répondre", ReponseRecepteur.intention(this, pair, true))
+                .addRemoteInput(android.app.RemoteInput.Builder(ReponseRecepteur.CLE_TEXTE).setLabel("Votre réponse").build())
+                .setAllowGeneratedReplies(false)
+                .build())
+            b.addAction(Notification.Action.Builder(null, "Marquer comme lu", ReponseRecepteur.intention(this, pair, false)).build())
+        }
         val nm = getSystemService(NotificationManager::class.java)
-        runCatching { nm.notify(if (pair.isNotEmpty()) pair.hashCode() else numero++, n) }
+        runCatching { nm.notify(if (pair.isNotEmpty()) pair.hashCode() else numero++, b.build()) }
+    }
+
+    /** Appel manqué : une notification qui reste, avec « Rappeler ». */
+    private fun appelManque(ev: JSONObject) {
+        if (ev.optString("issue") != "manqué") return
+        val session = ev.optJSONObject("session") ?: return
+        val pair = session.optString("peer_id")
+        val nom = session.optString("nom").ifBlank { "Un correspondant" }
+        val rappeler = PendingIntent.getActivity(this, pair.hashCode() + 1,
+            Intent(this, AppelActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("peer_id", pair).putExtra("nom", nom),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val historique = PendingIntent.getActivity(this, 13,
+            Intent(this, AppelsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CANAL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle("Appel manqué")
+            .setContentText(nom)
+            .setCategory(Notification.CATEGORY_MISSED_CALL)
+            .setContentIntent(historique)
+            .setAutoCancel(true)
+            .addAction(Notification.Action.Builder(null, "Rappeler", rappeler).build())
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(pair.hashCode() + 7, n) }
     }
 
     companion object {

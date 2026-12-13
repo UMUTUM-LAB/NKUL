@@ -123,7 +123,7 @@ EVENEMENTS_SUIVIS = (
     "identite.dupliquee", "security.rejected",
     "call.incoming", "call.outgoing", "call.active", "call.ended", "call.state",
     "call.rejected", "call.progress", "call.refused_untrusted", "call.micro_muet",
-    "proximite.rapport", "maillage.voisin",
+    "proximite.rapport", "maillage.voisin", "call.historique",
 )
 
 
@@ -873,9 +873,20 @@ def appel_muet(oui: bool) -> str:
 
 
 @_protege
-def historique_appels(peer_id: str = "", limite: int = 50) -> str:
+def historique_appels(peer_id: str = "", limite: int = 100) -> str:
     k = _noyau()
-    return _ok(appels=_resume(_dans_boucle(k.historique_appels, peer_id or None, int(limite))))
+
+    def lire():
+        sortie = []
+        for a in k.historique_appels(peer_id or None, int(limite)):
+            p = k.registry.get(a.get("peer_id", ""))
+            sortie.append({"call_id": a.get("call_id"), "peer_id": a.get("peer_id"),
+                           "nom": p.label if p else str(a.get("peer_id", ""))[:12],
+                           "sortant": bool(a.get("sortant")), "video": bool(a.get("video")),
+                           "debut": a.get("debut"), "duree_s": a.get("duree_s") or 0,
+                           "issue": a.get("issue", "")})
+        return sortie
+    return _ok(appels=_dans_boucle(lire))
 
 
 # Ces deux fonctions sont appelées 50 fois par seconde par le moteur audio
@@ -1047,3 +1058,10 @@ def lora_activer(adresse: str) -> str:
         await k.arreter_lora()
         return {"lora": "arrêtée"}
     return _ok(rapport=_resume(_executer(faire(), 60)))
+
+
+@_protege
+def marquer_lu(peer_id: str) -> str:
+    """Messages de ce correspondant lus : l'accusé de lecture (✓✓) lui part."""
+    k = _noyau()
+    return _ok(lus=_dans_boucle(k.lire_conversation, peer_id))

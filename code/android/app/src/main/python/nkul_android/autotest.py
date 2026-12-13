@@ -123,9 +123,13 @@ def _eprouver_appel(pont, j, bk, beta, beta_f, beta_id) -> str:
     j(pont.raccrocher(actif["call_id"]))
     time.sleep(0.5)
     fini = not (j(pont.appel_en_cours()).get("appel") or {}).get("actif")
-    if entendues > 10 and sortie_beta.fortes > 10 and fini:
-        return f"ok ({codec_alpha} · Alpha entend {entendues} trames, Bêta {sortie_beta.fortes})"
-    return f"échec (Alpha entend {entendues}, Bêta {sortie_beta.fortes}, raccroché {fini})"
+    historique = j(pont.historique_appels("", 5)).get("appels") or []
+    inscrit = bool(historique) and historique[0].get("issue") == "terminé"
+    if entendues > 10 and sortie_beta.fortes > 10 and fini and inscrit:
+        return (f"ok ({codec_alpha} · Alpha entend {entendues} trames, Bêta {sortie_beta.fortes} · "
+                f"historique : {historique[0]['issue']} {historique[0]['duree_s']} s)")
+    return (f"échec (Alpha entend {entendues}, Bêta {sortie_beta.fortes}, raccroché {fini}, "
+            f"historique {historique[:1]})")
 
 
 def lancer(dossier_base: str = "", port_base: int = 18950) -> str:

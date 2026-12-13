@@ -209,6 +209,7 @@ class DiscussionsActivity : EcranNkul() {
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 1, 0, "Ajouter un correspondant").setIcon(R.drawable.ic_ajouter)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 9, 1, "Appels")
         menu.add(0, 2, 1, "Ma carte")
         menu.add(0, 3, 2, "Nouveau groupe")
         menu.add(0, 4, 3, "Rejoindre un groupe")
@@ -222,6 +223,7 @@ class DiscussionsActivity : EcranNkul() {
         when (item.itemId) {
             1 -> startActivity(Intent(this, AjoutActivity::class.java))
             8 -> rechercher()
+            9 -> startActivity(Intent(this, AppelsActivity::class.java))
             2 -> startActivity(Intent(this, CarteActivity::class.java))
             3 -> creerGroupe()
             4 -> rejoindreGroupe()
