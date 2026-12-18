@@ -35,6 +35,25 @@ object Noyau {
 
     /** Conversation affichée à l'écran (pas de notification pour elle). */
     @Volatile var conversationVisible: String? = null
+    /**
+     * Verrouillage de l'écran (pas du nœud) : NKUL continue de recevoir, mais
+     * il faut l'empreinte ou la phrase secrète pour revoir ses écrans.
+     */
+    @Volatile var verrouEcran = false
+    @Volatile var quitteA = 0L
+
+    /** Délai avant verrouillage hors de NKUL, en secondes (-1 : jamais). */
+    fun delaiVerrou(ctx: android.content.Context): Int =
+        ctx.getSharedPreferences("verrou-ecran", android.content.Context.MODE_PRIVATE).getInt("delai_s", 30)
+
+    fun reglerDelaiVerrou(ctx: android.content.Context, s: Int) =
+        ctx.getSharedPreferences("verrou-ecran", android.content.Context.MODE_PRIVATE).edit().putInt("delai_s", s).apply()
+
+    /** Verrouiller tout de suite (écran éteint, sortie par Retour), sauf si l'utilisateur l'a désactivé. */
+    fun verrouillerEcran(ctx: android.content.Context) {
+        if (ouvert && delaiVerrou(ctx) >= 0) verrouEcran = true
+    }
+
     /** Ne pas déranger (notifications.silencieux du nœud), tenu à jour par les écrans et les événements. */
     @Volatile var silence = false
     @Volatile var ecransVisibles = 0

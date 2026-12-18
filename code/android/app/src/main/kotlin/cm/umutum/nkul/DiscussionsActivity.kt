@@ -87,6 +87,13 @@ class DiscussionsActivity : EcranNkul() {
         MiseAJour.verifierSiDu(this)
     }
 
+    /** Retour depuis la liste : NKUL passe derrière (il continue de recevoir) et se verrouille. */
+    @Deprecated("API de l'Activity du cadre Android")
+    override fun onBackPressed() {
+        Noyau.verrouillerEcran(this)
+        moveTaskToBack(true)
+    }
+
     private fun onglet(t: String, action: () -> Unit) = texte(t, 15f, gras = true).apply {
         gravity = Gravity.CENTER
         setPadding(0, dp(9), 0, dp(9))

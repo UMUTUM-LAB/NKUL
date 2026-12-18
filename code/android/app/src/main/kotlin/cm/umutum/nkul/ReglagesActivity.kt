@@ -168,8 +168,19 @@ class ReglagesActivity : EcranNkul() {
         racine.ajouter(encadre(
             titre("Sécurité"),
             boutonEmpreinte(),
+            bouton(libelleVerrou(), principal = false) {
+                val choix = listOf(0, 30, 120, 600, -1)
+                choisir("Verrouiller NKUL en le quittant", choix.map { nomDelai(it) }) { n ->
+                    Noyau.reglerDelaiVerrou(this, choix[n])
+                    recreate()
+                }
+            },
             bouton("Verrouiller maintenant", principal = false) {
-                Noyau.async("verrouiller") { r -> bulle(if (r.ok()) "Clé verrouillée en mémoire." else r.erreur()) }
+                Noyau.async("verrouiller") { r ->
+                    if (!r.ok()) { bulle(r.erreur()); return@async }
+                    Noyau.verrouEcran = true
+                    startActivity(Intent(this, MainActivity::class.java).putExtra("reprise", true))
+                }
             },
             bouton("Renouveler les clés de session", principal = false) {
                 Noyau.async("renouveler_cles", "") { r ->
@@ -234,6 +245,15 @@ class ReglagesActivity : EcranNkul() {
             }
         }
     }
+
+    private fun nomDelai(s: Int) = when (s) {
+        -1 -> tr("Jamais")
+        0 -> tr("Dès la sortie")
+        else -> if (s < 60) tr("Après {0} s").replace("{0}", "$s") else tr("Après {0} min").replace("{0}", "${s / 60}")
+    }
+
+    /** Écran éteint et Retour verrouillent toujours, sauf « Jamais ». */
+    private fun libelleVerrou() = tr("Verrouillage en quittant NKUL :") + " " + nomDelai(Noyau.delaiVerrou(this))
 
     private fun majAnonymat() {
         Noyau.async("anonymat") { r ->

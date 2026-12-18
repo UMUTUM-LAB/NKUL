@@ -40,6 +40,12 @@ class NkulService : Service() {
             runCatching { acquire() }
         }
         Noyau.abonner(surEvenement)
+        // Écran éteint : NKUL se verrouille (il continue de recevoir).
+        registerReceiver(ecranEteint, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
+
+    private val ecranEteint = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { Noyau.verrouillerEcran(c) }
     }
 
     /**
@@ -93,6 +99,7 @@ class NkulService : Service() {
     override fun onDestroy() {
         Noyau.desabonner(surEvenement)
         runCatching { verrouMulticast?.release() }
+        runCatching { unregisterReceiver(ecranEteint) }
         super.onDestroy()
     }
 

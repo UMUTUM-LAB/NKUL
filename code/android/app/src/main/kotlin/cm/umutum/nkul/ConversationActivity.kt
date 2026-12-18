@@ -701,7 +701,7 @@ class ConversationActivity : EcranNkul() {
                     "text" -> m.optString("texte")
                     else -> "📎 " + m.optString("texte").ifEmpty { m.optString("nature", "fichier") }
                 }
-                boite.ajouter(ctx.texte(corps, 15.5f, brut = true).apply { setTextIsSelectable(true) })
+                boite.ajouter(ctx.texte(corps, 15.5f, brut = true))
                 if (m.optLong("expire_a") > 0) meta.append("  ⏱")
                 if (moi && groupe.isEmpty()) {
                     // en attente · ✓ remis · ✓✓ lu — la convention du PC, en couleur
@@ -720,6 +720,9 @@ class ConversationActivity : EcranNkul() {
                 setPadding(if (moi) dp(48) else 0, dp(3), if (moi) 0 else dp(48), dp(3))
                 addView(boite, LinearLayout.LayoutParams(WRAP, WRAP))
             }
+            // L'appui long doit marcher partout dans la bulle — photo, lecteur, texte —
+            // sinon ces vues l'avalent et la sélection ne démarre jamais.
+            if (cle(m) != null) appuiLong(rangee) { basculer(m) }
             if (selection.isEmpty()) return rangee
             // Mode sélection : un voile capte les touchers (photo, lecteur…) et marque les éléments choisis.
             val choisi = cle(m) in selection
@@ -731,6 +734,11 @@ class ConversationActivity : EcranNkul() {
                     setOnLongClickListener { basculer(m); true }
                 }, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
             }
+        }
+
+        private fun appuiLong(v: View, action: () -> Unit) {
+            v.setOnLongClickListener { action(); true }
+            if (v is ViewGroup) for (i in 0 until v.childCount) appuiLong(v.getChildAt(i), action)
         }
 
         private fun coche(meta: android.text.SpannableStringBuilder, signe: String, couleurId: Int) {

@@ -36,7 +36,12 @@ class MainActivity : Activity() {
         super.onCreate(etat)
         NkulService.creerCanaux(this)
         if (Noyau.ouvert) {
-            entrer()
+            if (Noyau.verrouEcran) {
+                // Écran verrouillé : le nœud tourne, on vérifie seulement que c'est bien vous.
+                existe = true
+                construire()
+                if (Empreinte.active(this)) parEmpreinte()
+            } else entrer()
             return
         }
         // Python démarre hors du fil de l'écran : au premier lancement, il
@@ -71,7 +76,27 @@ class MainActivity : Activity() {
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
         intent = i
-        if (Noyau.ouvert) entrer()
+        if (Noyau.ouvert && !Noyau.verrouEcran) entrer()
+    }
+
+    @Deprecated("API de l'Activity du cadre Android")
+    override fun onBackPressed() {
+        // Verrouillé : Retour ne dévoile pas l'écran d'en dessous.
+        if (Noyau.ouvert && Noyau.verrouEcran) { moveTaskToBack(true); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /** Déverrouillage de l'écran : le nœud est ouvert, la phrase est seulement vérifiée. */
+    private fun reprendre(phrase: String) {
+        if (phrase.isEmpty()) { montrer("Saisissez votre phrase secrète."); return }
+        message.visibility = TextView.GONE
+        attente.visibility = LinearLayout.VISIBLE
+        Noyau.async("verifier_phrase", phrase) { r ->
+            attente.visibility = LinearLayout.GONE
+            if (!r.ok()) { montrer(r.erreur()); return@async }
+            Noyau.verrouEcran = false
+            if (intent.getBooleanExtra("reprise", false)) finish() else entrer()
+        }
     }
 
     private fun estVersionEssai() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -214,6 +239,7 @@ class MainActivity : Activity() {
     }
 
     private fun ouvrir(phrase: String, nom: String, parEmpreinte: Boolean = false) {
+        if (Noyau.ouvert && Noyau.verrouEcran) { reprendre(phrase); return }
         if (phrase.isEmpty()) { montrer("Saisissez votre phrase secrète."); return }
         message.visibility = TextView.GONE
         attente.visibility = LinearLayout.VISIBLE

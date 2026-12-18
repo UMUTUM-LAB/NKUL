@@ -22,6 +22,7 @@ class NkulAppli : Application() {
         super.onCreate()
         android.util.Log.i("NKUL", "processus démarré (pid ${android.os.Process.myPid()})")
         Affichage.charger(this)
+        registerActivityLifecycleCallbacks(Garde)
         val precedent = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { fil, e ->
             runCatching {
@@ -30,6 +31,39 @@ class NkulAppli : Application() {
             }
             precedent?.uncaughtException(fil, e)
         }
+    }
+
+    /**
+     * Verrouillage de l'écran : on compte les écrans de NKUL visibles (tous,
+     * visionneuse et lecteurs compris). Revenu après le délai choisi — ou
+     * après l'écran éteint, ou Retour depuis la liste — il faut l'empreinte
+     * ou la phrase. Le nœud, lui, n'a jamais cessé de recevoir.
+     */
+    object Garde : Application.ActivityLifecycleCallbacks {
+        private var visibles = 0
+
+        override fun onActivityResumed(a: android.app.Activity) {
+            val delai = Noyau.delaiVerrou(a)
+            if (visibles == 0 && Noyau.quitteA > 0 && delai >= 0 &&
+                android.os.SystemClock.elapsedRealtime() - Noyau.quitteA >= maxOf(2, delai) * 1000L) Noyau.verrouillerEcran(a)
+            Noyau.quitteA = 0L
+            visibles++
+            if (Noyau.verrouEcran && a !is MainActivity && a !is AppelActivity) {
+                a.startActivity(android.content.Intent(a, MainActivity::class.java).putExtra("reprise", true)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            }
+        }
+
+        override fun onActivityPaused(a: android.app.Activity) {
+            visibles = maxOf(0, visibles - 1)
+            if (visibles == 0) Noyau.quitteA = android.os.SystemClock.elapsedRealtime()
+        }
+
+        override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+        override fun onActivityStarted(a: android.app.Activity) {}
+        override fun onActivityStopped(a: android.app.Activity) {}
+        override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+        override fun onActivityDestroyed(a: android.app.Activity) {}
     }
 
     companion object {
