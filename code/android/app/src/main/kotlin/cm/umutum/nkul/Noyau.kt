@@ -35,6 +35,8 @@ object Noyau {
 
     /** Conversation affichée à l'écran (pas de notification pour elle). */
     @Volatile var conversationVisible: String? = null
+    /** Ne pas déranger (notifications.silencieux du nœud), tenu à jour par les écrans et les événements. */
+    @Volatile var silence = false
     @Volatile var ecransVisibles = 0
 
     /** Un partage reçu pendant que le nœud était fermé : repris après le déverrouillage. */
@@ -77,7 +79,7 @@ object Noyau {
     }
 
     // Audio d'un appel : 50 fois par seconde dans chaque sens, sans JSON.
-    private val silence = ByteArray(640)
+    private val silenceAudio = ByteArray(640)
 
     /** Contexte de l'application (pour les moteurs appelés depuis Python). */
     val contexte: Context get() = appli
@@ -116,8 +118,8 @@ object Noyau {
     } catch (e: Throwable) { null }
 
     fun audioSon(n: Int): ByteArray = try {
-        pont?.callAttr("audio_son", n)?.toJava(ByteArray::class.java) ?: silence
-    } catch (e: Throwable) { silence }
+        pont?.callAttr("audio_son", n)?.toJava(ByteArray::class.java) ?: silenceAudio
+    } catch (e: Throwable) { silenceAudio }
 
         /** Appel en arrière-plan ; la réponse revient au fil de l'écran. */
     fun async(fonction: String, vararg args: Any?, rappel: (JSONObject) -> Unit = {}) {

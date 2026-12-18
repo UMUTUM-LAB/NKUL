@@ -30,6 +30,76 @@ import java.util.Locale
  * des ressources, qui suivent le mode clair ou sombre du téléphone.
  */
 
+/**
+ * Affichage choisi par l'utilisateur : taille du texte et langue de
+ * l'interface. Gardé dans les préférences du téléphone (pas dans le nœud) :
+ * il s'applique dès l'écran de la phrase secrète.
+ */
+object Affichage {
+    val TAILLES = floatArrayOf(0.9f, 1.0f, 1.15f, 1.3f, 1.5f)
+    val NOMS_TAILLES = arrayOf("Petit", "Normal", "Grand", "Très grand", "Énorme")
+    @Volatile var echelle = 1.0f
+    @Volatile var langue = "fr"
+    private var catalogue: Map<String, String> = emptyMap()
+    private var motifs: List<Triple<Regex, List<Int>, String>> = emptyList()
+
+    fun charger(ctx: Context) {
+        val p = ctx.getSharedPreferences("affichage", Context.MODE_PRIVATE)
+        echelle = p.getFloat("echelle", 1.0f)
+        langue = p.getString("langue", "fr") ?: "fr"
+        if (langue != "fr") lireCatalogue(ctx, langue)
+    }
+
+    fun regler(ctx: Context, nouvelleEchelle: Float? = null, nouvelleLangue: String? = null) {
+        val p = ctx.getSharedPreferences("affichage", Context.MODE_PRIVATE).edit()
+        nouvelleEchelle?.let { echelle = it; p.putFloat("echelle", it) }
+        nouvelleLangue?.let { langue = it; p.putString("langue", it); if (it != "fr") lireCatalogue(ctx, it) else catalogue = emptyMap() }
+        p.apply()
+    }
+
+    /**
+     * Catalogue « français → autre langue » (assets/<langue>.json) : les
+     * textes exacts, et des motifs où {0}, {1}… tiennent la place d'un nom ou
+     * d'un nombre — comme sur PC.
+     */
+    private fun lireCatalogue(ctx: Context, code: String) {
+        runCatching {
+            val o = org.json.JSONObject(ctx.assets.open("$code.json").bufferedReader().readText())
+            val exacts = HashMap<String, String>()
+            val m = ArrayList<Triple<Regex, List<Int>, String>>()
+            val trou = Regex("\\{(\\d)\\}")
+            for (cle in o.keys()) {
+                val v = o.getString(cle)
+                if (trou.containsMatchIn(cle)) {
+                    val ordre = trou.findAll(cle).map { it.groupValues[1].toInt() }.toList()
+                    val morceaux = cle.split(trou).map { Regex.escape(it) }
+                    m.add(Triple(Regex("^" + morceaux.joinToString("(.+?)") + "$", RegexOption.DOT_MATCHES_ALL), ordre, v))
+                } else exacts[cle] = v
+            }
+            catalogue = exacts
+            // Le motif le plus précis d'abord : « Appel de {0}… » avant « Appel de {0} »
+            motifs = m.sortedByDescending { it.first.pattern.length }
+        }.onFailure { catalogue = emptyMap(); motifs = emptyList() }
+    }
+
+    /** Traduit un texte de l'interface (jamais un message ou un nom venu d'un correspondant). */
+    fun tr(t: String): String {
+        if (langue == "fr" || t.isEmpty()) return t
+        catalogue[t]?.let { return it }
+        val net = t.trim()
+        if (net != t) catalogue[net]?.let { return t.replace(net, it) }
+        for ((r, ordre, v) in motifs) {
+            val res = r.find(t) ?: continue
+            var sortie = v
+            res.groupValues.drop(1).forEachIndexed { i, g -> sortie = sortie.replace("{${ordre[i]}}", g) }
+            return sortie
+        }
+        return t
+    }
+}
+
+fun tr(t: String): String = Affichage.tr(t)
+
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 fun Context.couleur(id: Int): Int = getColor(id)
 
@@ -54,10 +124,28 @@ fun Context.ligne(espacement: Int = 0): LinearLayout = LinearLayout(this).apply 
     }
 }
 
+/**
+ * Texte de l'interface : tout texte posé (à la création ou plus tard) passe
+ * par la traduction — sauf s'il est « brut » : message, nom ou fichier venu
+ * d'un correspondant, jamais traduit.
+ */
+class TexteNkul(ctx: Context, private val brut: Boolean) : TextView(ctx) {
+    override fun setText(t: CharSequence?, type: BufferType?) {
+        @Suppress("SENSELESS_COMPARISON")
+        super.setText(if (brut != true && t is String) tr(t) else t, type)
+    }
+}
+
+class BoutonNkul(ctx: Context) : Button(ctx) {
+    override fun setText(t: CharSequence?, type: BufferType?) {
+        super.setText(if (t is String) tr(t) else t, type)
+    }
+}
+
 fun Context.texte(t: CharSequence, taille: Float = 15f, couleurId: Int = R.color.encre,
-                  gras: Boolean = false, mono: Boolean = false): TextView = TextView(this).apply {
+                  gras: Boolean = false, mono: Boolean = false, brut: Boolean = false): TextView = TexteNkul(this, brut).apply {
     text = t
-    setTextSize(TypedValue.COMPLEX_UNIT_SP, taille)
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, taille * Affichage.echelle)
     setTextColor(couleur(couleurId))
     if (gras || mono) typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, if (gras) Typeface.BOLD else Typeface.NORMAL)
     setLineSpacing(0f, 1.15f)
@@ -75,10 +163,10 @@ fun Context.fond(couleurId: Int, rayon: Int = 12, bordureId: Int? = null): Gradi
 
 /** Bouton plein (action principale) ou discret (action secondaire). */
 fun Context.bouton(t: String, principal: Boolean = true, danger: Boolean = false, action: () -> Unit): Button =
-    Button(this).apply {
+    BoutonNkul(this).apply {
         text = t
         isAllCaps = false
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * Affichage.echelle)
         stateListAnimator = null
         minHeight = dp(46)
         setPadding(dp(16), 0, dp(16), 0)
@@ -100,8 +188,8 @@ fun Context.boutonIcone(icone: Int, nom: String, fondId: Int? = R.color.petrole,
         setImageResource(icone)
         imageTintList = android.content.res.ColorStateList.valueOf(couleur(teinteId))
         background = if (fondId != null) fond(fondId, taille / 2) else null
-        contentDescription = nom
-        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = nom
+        contentDescription = tr(nom)
+        if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = tr(nom)
         scaleType = android.widget.ImageView.ScaleType.CENTER
         minimumWidth = dp(taille); minimumHeight = dp(taille)
         setOnClickListener { action() }
@@ -109,13 +197,13 @@ fun Context.boutonIcone(icone: Int, nom: String, fondId: Int? = R.color.petrole,
 
 fun Context.champ(indice: String, valeur: String = "", secret: Boolean = false,
                   multiligne: Boolean = false, mono: Boolean = false): EditText = EditText(this).apply {
-    hint = indice
+    hint = tr(indice)
     setText(valeur)
     setTextColor(couleur(R.color.encre))
     setHintTextColor(couleur(R.color.discret))
     background = fond(R.color.champ, 10, R.color.ligne)
     setPadding(dp(12), dp(10), dp(12), dp(10))
-    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * Affichage.echelle)
     if (mono) typeface = Typeface.MONOSPACE
     inputType = when {
         secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -142,20 +230,26 @@ fun LinearLayout.ajouter(v: View, largeur: Int = MATCH, hauteur: Int = WRAP, poi
     return this
 }
 
-fun Context.bulle(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+fun Context.bulle(message: String) = Toast.makeText(this, tr(message), Toast.LENGTH_LONG).show()
 
 fun Context.confirmer(titre: String, message: String, oui: String = "Confirmer", action: () -> Unit) {
-    AlertDialog.Builder(this).setTitle(titre).setMessage(message)
-        .setPositiveButton(oui) { _, _ -> action() }
-        .setNegativeButton("Annuler", null).show()
+    AlertDialog.Builder(this).setTitle(tr(titre)).setMessage(tr(message))
+        .setPositiveButton(tr(oui)) { _, _ -> action() }
+        .setNegativeButton(tr("Annuler"), null).show()
+}
+
+/** Liste de choix dans une boîte de dialogue, libellés traduits. */
+fun Context.choisir(titre: String, choix: List<String>, action: (Int) -> Unit) {
+    AlertDialog.Builder(this).setTitle(tr(titre)).setItems(choix.map { tr(it) }.toTypedArray()) { _, n -> action(n) }
+        .setNegativeButton(tr("Annuler"), null).show()
 }
 
 fun Context.demanderTexte(titre: String, indice: String, valeur: String = "", action: (String) -> Unit) {
     val c = champ(indice, valeur, secret = indice.contains("phrase", ignoreCase = true))
     val cadre = colonne(marge = 20).ajouter(c)
-    AlertDialog.Builder(this).setTitle(titre).setView(cadre)
-        .setPositiveButton("Valider") { _, _ -> action(c.text.toString()) }
-        .setNegativeButton("Annuler", null).show()
+    AlertDialog.Builder(this).setTitle(tr(titre)).setView(cadre)
+        .setPositiveButton(tr("Valider")) { _, _ -> action(c.text.toString()) }
+        .setNegativeButton(tr("Annuler"), null).show()
 }
 
 /** Couleur de confiance d'un correspondant, comme sur PC. */
@@ -167,7 +261,9 @@ fun etatCouleur(etat: String): Int = when (etat) {
     else -> R.color.attente
 }
 
-fun etatLibelle(c: JSONObject): String = when {
+fun etatLibelle(c: JSONObject): String = tr(etatLibelleFr(c))
+
+private fun etatLibelleFr(c: JSONObject): String = when {
     c.optBoolean("bloque") -> "Bloqué"
     c.optBoolean("approuve") -> if (c.optBoolean("en_ligne")) "Vérifié · en ligne" else "Vérifié · hors ligne"
     c.optBoolean("authentifie") -> if (c.optBoolean("en_ligne")) "En ligne · identité non vérifiée" else "Hors ligne · identité non vérifiée"
@@ -221,6 +317,13 @@ abstract class EcranNkul : Activity() {
         }
         actionBar?.setDisplayHomeAsUpEnabled(this !is DiscussionsActivity)
         construire()
+        title = tr(title?.toString() ?: "")
+    }
+
+    /** Les menus sont traduits ici, une fois pour tous les écrans. */
+    override fun onPrepareOptionsMenu(menu: android.view.Menu): Boolean {
+        for (i in 0 until menu.size()) menu.getItem(i).let { it.title = tr(it.title?.toString() ?: "") }
+        return super.onPrepareOptionsMenu(menu)
     }
 
     abstract fun construire()

@@ -123,7 +123,8 @@ EVENEMENTS_SUIVIS = (
     "identite.dupliquee", "security.rejected",
     "call.incoming", "call.outgoing", "call.active", "call.ended", "call.state",
     "call.rejected", "call.progress", "call.refused_untrusted", "call.micro_muet",
-    "proximite.rapport", "maillage.voisin", "call.historique",
+    "proximite.rapport", "maillage.voisin", "call.historique", "notifications.silence",
+    "partage.progres", "partage.termine", "partage.echec",
 )
 
 
@@ -180,6 +181,12 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
         return moi()
     d = Path(dossier)
     d.mkdir(parents=True, exist_ok=True)
+    # Restauration préparée lors de la session précédente : appliquée avant
+    # que base et journaux ne soient ouverts, comme sur PC.
+    from nkul.core.storage import sauvegarde as _sauvegarde
+    if _sauvegarde.restauration_en_attente(d.resolve()):
+        _etat["restauration"] = _sauvegarde.appliquer_restauration_en_attente(d.resolve())
+        _noter("sauvegarde.restauree", detail=str(_etat["restauration"]))
     pret = threading.Event()
     resultat: dict = {}
 
@@ -1231,3 +1238,364 @@ def envoyer_media(peer_id: str, chemin: str, nature: str, duree_s: float = 0.0, 
     finally:
         messages_media.duree, messages_media.vignette = origine_duree, origine_vignette
     return _ok(transfer_id=r.get("transfer_id"))
+
+
+
+# ===================================================== sauvegarde et restauration
+
+@_protege
+def sauvegarder(destination: str, phrase: str = "", fichiers: bool = True) -> str:
+    """Sauvegarde chiffrée du nœud (identité, correspondants, messages, fichiers reçus)."""
+    k = _noyau()
+    r = _dans_boucle(k.sauvegarder, Path(destination), phrase or None, bool(fichiers))
+    taille = Path(destination).stat().st_size if Path(destination).exists() else 0
+    return _ok(taille=taille, resume={c: v for c, v in (r or {}).items() if isinstance(v, (int, float, str, bool))})
+
+
+@_protege
+def restaurer(source: str, phrase: str) -> str:
+    """Nœud ouvert : la sauvegarde est vérifiée puis appliquée au prochain lancement."""
+    r = _executer(_noyau().restaurer(Path(source), phrase), 300)
+    m = r.get("manifeste") or {}
+    return _ok(manifeste={c: v for c, v in m.items() if isinstance(v, (int, float, str, bool))})
+
+
+@_protege
+def restaurer_initial(dossier: str, source: str, phrase: str) -> str:
+    """
+    Premier lancement (aucune identité sur ce téléphone) : la sauvegarde devient
+    le dossier du nœud. On l'ouvre ensuite avec la phrase secrète du nœud
+    sauvegardé.
+    """
+    from nkul.core.storage import sauvegarde as _sauvegarde
+    d = Path(dossier)
+    if _etat["noyau"] is not None and _etat.get("dossier") and Path(_etat["dossier"]).resolve() == d.resolve():
+        return _err("Le nœud est ouvert sur ce dossier : utilisez la restauration des Réglages.")
+    d.parent.mkdir(parents=True, exist_ok=True)
+    r = _sauvegarde.restaurer(Path(source), phrase, d)
+    m = r.get("manifeste") or {}
+    return _ok(manifeste={c: v for c, v in m.items() if isinstance(v, (int, float, str, bool))})
+
+
+@_protege
+def sauvegardes() -> str:
+    """Sauvegardes automatiques présentes sur ce téléphone, et leur réglage."""
+    from nkul.core.storage import sauvegarde as _sauvegarde
+    k = _noyau()
+    liste = [{"chemin": str(c), "nom": c.name, "taille": c.stat().st_size, "date": int(c.stat().st_mtime)}
+             for c in reversed(_sauvegarde.sauvegardes_existantes(k.dossier_sauvegardes()))]
+    jours = int(k.config.get("donnees.sauvegarde_auto_jours", 0) or 0)
+    return _ok(sauvegardes=liste, auto_jours=jours,
+               restauration=_etat.get("restauration"))
+
+
+@_protege
+def sauvegarde_auto_maintenant() -> str:
+    from nkul.core.storage import sauvegarde as _sauvegarde
+    k = _noyau()
+    r = _dans_boucle(_sauvegarde.sauvegarde_automatique, k, k.dossier_sauvegardes())
+    return _ok(chemin=str((r or {}).get("chemin", "")))
+
+
+# ======================================================================= groupes
+
+def _groupe(k, ref):
+    g = k.groups.get(ref)
+    if g is None:
+        raise RuntimeError(f"Groupe introuvable : {ref}")
+    return g
+
+
+@_protege
+def groupe(group_id: str) -> str:
+    """Fiche d'un groupe : nom, fondateur, membres."""
+    k = _noyau()
+
+    def lire():
+        g = _groupe(k, group_id)
+        moi_id = k.identity.peer_id
+        membres = []
+        for m in sorted(g.members):
+            p = k.registry.get(m)
+            membres.append({"peer_id": m, "nom": "Moi" if m == moi_id else (p.label if p else m[:16] + "…"),
+                            "moi": m == moi_id, "fondateur": m == g.founder, "connu": p is not None,
+                            "en_ligne": bool(p.is_alive()) if p else False})
+        return {"group_id": g.group_id, "nom": g.name, "fondateur": g.founder == moi_id, "membres": membres}
+    return _ok(groupe=_dans_boucle(lire))
+
+
+@_protege
+def quitter_groupe(group_id: str) -> str:
+    k = _noyau()
+
+    def faire():
+        g = _groupe(k, group_id)
+        if not k.groups.leave(g.group_id):
+            raise RuntimeError("Groupe introuvable.")
+        k.groups_repo.delete(g.group_id)
+        return g.name
+    return _ok(nom=_dans_boucle(faire))
+
+
+@_protege
+def renommer_groupe(group_id: str, nom: str) -> str:
+    """Nom d'affichage du groupe sur CE téléphone (le totem et l'identifiant ne changent pas)."""
+    nom = nom.strip()
+    if not nom:
+        return _err("Nom vide.")
+    k = _noyau()
+
+    def faire():
+        g = _groupe(k, group_id)
+        g.name = nom
+        k.groups_repo.save(g)
+        return g.name
+    return _ok(nom=_dans_boucle(faire))
+
+
+@_protege
+def inviter_groupe(group_id: str, peer_id: str) -> str:
+    k = _noyau()
+    g = _dans_boucle(_groupe, k, group_id)
+    return commande(f"/group invite {shlex.quote(g.name)} {peer_id}")
+
+
+def _transferts_du_groupe(k, gid):
+    vus, resultat = set(), []
+    for t in k.transfers.all():
+        if t.manifest.groupe_id != gid:
+            continue
+        if t.direction == "out":
+            cle = (t.manifest.sha256, t.manifest.name)
+            if cle in vus:
+                continue
+            vus.add(cle)
+        resultat.append(t)
+    return resultat
+
+
+@_protege
+def fil_groupe(group_id: str, limite: int = 80) -> str:
+    """Fil d'un groupe : messages et fichiers (photos, vocaux, vidéos) mêlés, par date."""
+    k = _noyau()
+
+    def lire():
+        g = _groupe(k, group_id)
+        entrees = []
+        for m in k.messages.group_history(g.group_id, limit=int(limite)):
+            if m.msg_type == "file":
+                continue
+            p = k.registry.get(m.peer_id) if m.peer_id else None
+            e = _msg(m)
+            e["genre"] = "notice" if m.msg_type == "notice" else "message"
+            e["auteur"] = "Moi" if m.direction == "out" else (p.label if p else (m.peer_id or "")[:8])
+            entrees.append(e)
+        for t in _transferts_du_groupe(k, g.group_id):
+            f = _fiche_fichier(t)
+            p = k.registry.get(t.peer_id)
+            f["auteur"] = "Moi" if t.direction == "out" else (p.label if p else t.peer_id[:8])
+            entrees.append(f)
+        entrees.sort(key=lambda e: e.get("heure") or 0)
+        return entrees
+    return _ok(fil=_dans_boucle(lire))
+
+
+@_protege
+def envoyer_fichier_groupe(group_id: str, chemin: str) -> str:
+    r = _executer(_noyau().send_file_to_group(group_id, Path(chemin)), 300)
+    return _ok(proposes=r.get("proposes", []), echecs=[f"{n} ({e})" for n, e in r.get("echecs", [])])
+
+
+@_protege
+def envoyer_media_groupe(group_id: str, chemin: str, nature: str, duree_s: float = 0.0,
+                         vignette_b64: str = "") -> str:
+    import base64
+    vignette = base64.b64decode(vignette_b64) if vignette_b64 else None
+    r = _executer(_noyau().send_file_to_group(group_id, Path(chemin), nature=nature,
+                                              duree_s=float(duree_s), vignette=vignette), 300)
+    return _ok(proposes=r.get("proposes", []), echecs=[f"{n} ({e})" for n, e in r.get("echecs", [])])
+
+
+# ============================================ rangement : archives, catégories, corbeille
+
+@_protege
+def archiver(peer_id: str) -> str:
+    k = _noyau()
+    _dans_boucle(k.donnees.archiver, peer_id)
+    return _ok()
+
+
+@_protege
+def desarchiver(peer_id: str) -> str:
+    k = _noyau()
+    _dans_boucle(k.donnees.desarchiver, peer_id)
+    return _ok()
+
+
+@_protege
+def archives() -> str:
+    k = _noyau()
+    return _ok(archives=_dans_boucle(k.donnees.archives))
+
+
+@_protege
+def corbeille() -> str:
+    k = _noyau()
+    return _ok(corbeille=_dans_boucle(k.donnees.corbeille),
+               jours=int(getattr(k.donnees, "jours_corbeille", 30)))
+
+
+@_protege
+def corbeille_restaurer(peer_id: str) -> str:
+    k = _noyau()
+    if not _dans_boucle(k.donnees.restaurer, peer_id):
+        return _err("Ce correspondant n'est pas à la corbeille.")
+    return _ok()
+
+
+@_protege
+def corbeille_effacer(peer_id: str) -> str:
+    k = _noyau()
+    _dans_boucle(k.donnees.effacer_definitivement, peer_id)
+    return _ok()
+
+
+@_protege
+def corbeille_vider() -> str:
+    k = _noyau()
+    return _ok(effaces=_dans_boucle(k.donnees.purger_corbeille, True))
+
+
+@_protege
+def ranger(peer_id: str, categorie: str) -> str:
+    k = _noyau()
+    _dans_boucle(k.ranger, peer_id, categorie.strip())
+    return _ok()
+
+
+@_protege
+def categories() -> str:
+    k = _noyau()
+
+    def lire():
+        noms = {getattr(p, "categorie", "") or "" for p in k.registry.all()}
+        return sorted(n for n in noms if n)
+    return _ok(categories=_dans_boucle(lire))
+
+
+# =========================================================== ne pas déranger
+
+@_protege
+def silence(actif=None) -> str:
+    """Ne pas déranger : sons et notifications coupés (les appels sonnent sans bruit)."""
+    k = _noyau()
+    if actif is not None:
+        _dans_boucle(k.config.set, "notifications.silencieux", bool(actif))
+        try:
+            _dans_boucle(k.config.save)
+        except Exception:  # noqa: BLE001
+            pass
+        k.bus.emit("notifications.silence", actif=bool(actif))
+    return _ok(actif=bool(_dans_boucle(k.config.get, "notifications.silencieux", False)))
+
+
+# ============================================================ partage en essaim
+
+@_protege
+def partages() -> str:
+    k = _noyau()
+
+    def lire():
+        sortie = []
+        for p in k.essaim.partages.values():
+            r = p.resume()
+            try:
+                r["lien"] = p.lien.texte()
+            except Exception:  # noqa: BLE001
+                r["lien"] = ""
+            sortie.append({c: v for c, v in r.items() if isinstance(v, (int, float, str, bool)) or v is None})
+        return sortie
+    return _ok(partages=_dans_boucle(lire))
+
+
+@_protege
+def partage_creer(chemin: str) -> str:
+    p = _executer(_noyau().essaim.creer(Path(chemin)), 600)
+    return _ok(lien=p.lien.texte(), nom=p.nom, empreinte=p.empreinte)
+
+
+@_protege
+def partage_ouvrir(lien: str, source: bool = True) -> str:
+    k = _noyau()
+    p = _dans_boucle(k.essaim.ouvrir, lien.strip(), devenir_source=bool(source))
+    return _ok(nom=p.nom, empreinte=p.empreinte, etat=p.etat)
+
+
+@_protege
+def partage_arreter(empreinte: str, oublier: bool = False) -> str:
+    k = _noyau()
+    if not _dans_boucle(k.essaim.arreter, empreinte, oublier=bool(oublier)):
+        return _err("Partage introuvable.")
+    return _ok()
+
+
+# ============================================================ sécurité avancée
+
+@_protege
+def panique() -> str:
+    """Effacement immédiat des secrets déchiffrables ; l'application se ferme ensuite."""
+    k = _noyau()
+    r = _dans_boucle(k.panic)
+    return _ok(bilan={c: v for c, v in (r or {}).items() if isinstance(v, (int, float, str, bool))})
+
+
+@_protege
+def renouveler_cles(peer_id: str = "") -> str:
+    k = _noyau()
+    return _ok(nombre=_dans_boucle(k.rotate_keys, peer_id or None))
+
+
+@_protege
+def nouvelle_identite(phrase: str) -> str:
+    """Remplace l'identité de long terme (l'ancienne est archivée) — phrase du nœud exigée."""
+    k = _noyau()
+    r = _dans_boucle(k.rotate_identity, phrase)
+    return _ok(nouveau=r.get("nouveau", ""), empreinte=r.get("empreinte", ""))
+
+
+@_protege
+def anonymat() -> str:
+    """État de la couche d'anonymat (routage en oignon, relais, bruit de couverture) et de Tor."""
+    k = _noyau()
+
+    def lire():
+        a = {c: v for c, v in k.anonymity_snapshot().items() if isinstance(v, (int, float, str, bool))}
+        tor = getattr(k, "tor", None)
+        a["tor"] = bool(tor and getattr(tor, "actif", False))
+        return a
+    return _ok(anonymat=_dans_boucle(lire))
+
+
+@_protege
+def anonymat_regler(actif: bool) -> str:
+    return commande("/anon on" if actif else "/anon off")
+
+
+# ============================================================== réseau local
+
+@_protege
+def reseau_local() -> str:
+    """Découverte sur le Wi-Fi local (annonces) : compteur et voisins vus."""
+    k = _noyau()
+
+    def lire():
+        d = getattr(k, "discovery", None)
+        compteurs = dict(getattr(d, "counters", {}) or {})
+        return {"lan": bool(getattr(d, "enable_lan", False)), "annonces": int(compteurs.get("lan", 0)),
+                "visibilite": str(getattr(d, "visibility", ""))}
+    return _ok(reseau=_dans_boucle(lire))
+
+
+@_protege
+def chercher_local() -> str:
+    return commande("/discover --lan")

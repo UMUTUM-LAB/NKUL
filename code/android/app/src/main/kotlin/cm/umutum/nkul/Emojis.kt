@@ -110,7 +110,7 @@ object Emojis {
             }
         })
 
-        val dialogue = AlertDialog.Builder(act).setView(racine).setNegativeButton("Fermer", null).create()
+        val dialogue = AlertDialog.Builder(act).setView(racine).setNegativeButton(tr("Fermer"), null).create()
         grille.setOnItemClickListener { _, _, p, _ ->
             val e = affiches[p]
             val debut = maxOf(champ.selectionStart, 0)

@@ -163,6 +163,40 @@ class MainActivity : Activity() {
                 }
             }
         ))
+        racine.ajouter(encadre(
+            titre("Vous avez déjà NKUL ?"),
+            sousTitre("Retrouvez votre identité, vos correspondants et vos messages depuis une sauvegarde " +
+                "(.nkulsave), faite sur un téléphone ou sur un PC."),
+            bouton("Restaurer une sauvegarde", principal = false) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*"), CHOIX_SAUVEGARDE)
+            }
+        ))
+    }
+
+    @Deprecated("API de l'Activity du cadre Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != CHOIX_SAUVEGARDE || resultCode != RESULT_OK || uri == null) return
+        Noyau.fond {
+            val f = copierDansCache(uri, "restauration")
+            Noyau.ecran {
+                if (f == null) { montrer("Fichier illisible."); return@ecran }
+                demanderTexte("Phrase de la sauvegarde", "Phrase de la sauvegarde") { phrase ->
+                    attente.visibility = LinearLayout.VISIBLE
+                    Noyau.async("restaurer_initial", Noyau.dossier, f.absolutePath, phrase) { r ->
+                        f.delete()
+                        attente.visibility = LinearLayout.GONE
+                        if (!r.ok()) { montrer(r.erreur()); return@async }
+                        existe = true
+                        construire()
+                        montrer(tr("Sauvegarde restaurée. Saisissez la phrase secrète de NKUL telle qu'elle était sur l'appareil sauvegardé."))
+                        message.setTextColor(couleur(R.color.verifie))
+                    }
+                }
+            }
+        }
     }
 
     private fun montrer(t: String) {
@@ -197,16 +231,16 @@ class MainActivity : Activity() {
     private fun proposerEmpreinte(phrase: String) {
         if (Empreinte.active(this) || Empreinte.refusee(this) || !Empreinte.disponible(this)) { entrer(); return }
         AlertDialog.Builder(this)
-            .setTitle("Déverrouiller par empreinte ?")
-            .setMessage("Votre phrase secrète sera gardée chiffrée par le coffre matériel du téléphone, " +
-                "et ne s'ouvrira qu'avec votre empreinte. Vous pourrez désactiver cela dans les Réglages.")
-            .setPositiveButton("Activer") { _, _ ->
+            .setTitle(tr("Déverrouiller par empreinte ?"))
+            .setMessage(tr("Votre phrase secrète sera gardée chiffrée par le coffre matériel du téléphone, " +
+                "et ne s'ouvrira qu'avec votre empreinte. Vous pourrez désactiver cela dans les Réglages."))
+            .setPositiveButton(tr("Activer")) { _, _ ->
                 Empreinte.activer(this, phrase) { ok, raison ->
                     bulle(if (ok) "Empreinte activée." else raison ?: "Empreinte non activée.")
                     entrer()
                 }
             }
-            .setNegativeButton("Non merci") { _, _ -> Empreinte.noterRefus(this); entrer() }
+            .setNegativeButton(tr("Non merci")) { _, _ -> Empreinte.noterRefus(this); entrer() }
             .setOnCancelListener { entrer() }
             .show()
     }
@@ -237,4 +271,6 @@ class MainActivity : Activity() {
             Noyau.ecran { sortie.append(r) }
         }
     }
+
+    companion object { const val CHOIX_SAUVEGARDE = 31 }
 }

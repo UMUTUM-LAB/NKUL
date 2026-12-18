@@ -21,6 +21,7 @@ class NkulAppli : Application() {
     override fun onCreate() {
         super.onCreate()
         android.util.Log.i("NKUL", "processus démarré (pid ${android.os.Process.myPid()})")
+        Affichage.charger(this)
         val precedent = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { fil, e ->
             runCatching {

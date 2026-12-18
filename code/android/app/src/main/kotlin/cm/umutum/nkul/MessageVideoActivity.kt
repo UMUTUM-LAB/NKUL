@@ -42,6 +42,7 @@ import java.io.File
  */
 class MessageVideoActivity : Activity() {
     private var pair = ""
+    private var groupe = ""
     private var avant = true
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
@@ -71,7 +72,9 @@ class MessageVideoActivity : Activity() {
         super.onCreate(etat)
         actionBar?.hide()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        pair = intent.getStringExtra("peer_id") ?: run { finish(); return }
+        pair = intent.getStringExtra("peer_id") ?: ""
+        groupe = intent.getStringExtra("group_id") ?: ""
+        if (pair.isEmpty() && groupe.isEmpty()) { finish(); return }
         cadre = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         vue = TextureView(this)
         cadre.addView(vue, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
@@ -293,7 +296,8 @@ class MessageVideoActivity : Activity() {
                     }
                 } finally { m.release() }
             }
-            val r = Noyau.appel("envoyer_media", pair, f.absolutePath, "video", duree, vignette)
+            val r = if (groupe.isNotEmpty()) Noyau.appel("envoyer_media_groupe", groupe, f.absolutePath, "video", duree, vignette)
+                else Noyau.appel("envoyer_media", pair, f.absolutePath, "video", duree, vignette)
             Noyau.ecran {
                 bulle(if (r.ok()) "Message vidéo envoyé." else r.erreur())
                 finish()

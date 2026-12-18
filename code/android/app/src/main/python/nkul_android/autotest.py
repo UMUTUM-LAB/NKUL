@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -220,6 +221,122 @@ def _eprouver_fichiers(pont, j, bk, beta, beta_id, base) -> str:
     return f"ok (photo reçue {recu['taille']} octets · vocal envoyé)"
 
 
+def _eprouver_outils(pont, j, bk, beta, beta_id, base, totem) -> str:
+    """
+    Lot « outils » : sauvegarde et restauration, groupe complet (invitation,
+    fichier et vocal dans le groupe, renommer), recherche, archives, corbeille,
+    catégories, ne pas déranger, partage par lien, clés, anonymat.
+    """
+    from pathlib import Path
+    notes, echecs = [], []
+
+    def verifier(nom, condition, detail=""):
+        (notes if condition else echecs).append(nom + ("" if condition else f" ({detail})"))
+
+    # Sauvegarde, puis restauration sur un « nouveau téléphone » (dossier vierge)
+    fichier = Path(base) / "essai.nkulsave"
+    r = j(pont.sauvegarder(str(fichier), "phrase-de-sauvegarde-essai", True))
+    verifier("sauvegarde", r.get("ok") and fichier.stat().st_size > 1000, r.get("erreur"))
+    r = j(pont.sauvegardes())
+    verifier("liste_sauvegardes", r.get("ok"), r.get("erreur"))
+    r = j(pont.restaurer(str(fichier), "mauvaise-phrase-xxxxx"))
+    verifier("phrase_refusee", not r.get("ok"), "acceptée à tort")
+    r = j(pont.restaurer(str(fichier), "phrase-de-sauvegarde-essai"))
+    from nkul.core.storage import sauvegarde as _s
+    dossier_alpha = Path(base) / "alpha"
+    verifier("restauration_preparee", r.get("ok") and _s.restauration_en_attente(dossier_alpha.resolve()), r.get("erreur"))
+    import shutil
+    shutil.rmtree(_s._dossier_attente(dossier_alpha.resolve()), ignore_errors=True)   # ne pas l'appliquer pour de vrai
+    neuf = Path(base) / "telephone-neuf"
+    r = j(pont.restaurer_initial(str(neuf), str(fichier), "phrase-de-sauvegarde-essai"))
+    verifier("restauration_initiale", r.get("ok") and (neuf / "identity.key").is_file(), r.get("erreur"))
+
+    # Groupe complet : Bêta invité et membre, fichier et vocal dans le groupe
+    gid = next((g["group_id"] for g in j(pont.groupes()).get("groupes", []) if g["nom"] == "autotest"), "")
+    r = j(pont.inviter_groupe(gid, beta_id))
+    time.sleep(1.0)
+    try:
+        g_beta = beta(_rejoindre(bk, "autotest", totem))
+    except Exception as e:  # noqa: BLE001
+        g_beta = None
+        echecs.append(f"rejoindre ({e})")
+    for _ in range(20):
+        fiche = j(pont.groupe(gid)).get("groupe") or {}
+        if len(fiche.get("membres", [])) >= 2:
+            break
+        time.sleep(0.25)
+    verifier("membres", len(fiche.get("membres", [])) >= 2 or g_beta is not None, fiche)
+    doc = Path(base) / "compte-rendu.txt"
+    doc.write_text("Réunion du groupe.\n" * 50)
+    r = j(pont.envoyer_fichier_groupe(gid, str(doc)))
+    verifier("fichier_groupe", r.get("ok") and r.get("proposes"), r.get("erreur") or r.get("echecs"))
+    vocal = Path(base) / "vocal-groupe.ogg"
+    vocal.write_bytes(b"OggS" + bytes(3000))
+    r = j(pont.envoyer_media_groupe(gid, str(vocal), "vocal", 3.0, ""))
+    verifier("vocal_groupe", r.get("ok"), r.get("erreur"))
+    fil = j(pont.fil_groupe(gid)).get("fil") or []
+    verifier("fil_groupe", sum(1 for e in fil if e.get("genre") == "fichier") >= 2, [e.get("genre") for e in fil])
+    r = j(pont.renommer_groupe(gid, "autotest-renommé"))
+    verifier("renommer_groupe", r.get("ok") and j(pont.groupe(gid))["groupe"]["nom"] == "autotest-renommé", r)
+
+    # Recherche
+    j(pont.envoyer(beta_id, "le baobab de Douala"))
+    time.sleep(0.5)
+    res = j(pont.chercher("baobab")).get("resultats") or []
+    verifier("recherche", any("baobab" in x.get("texte", "") for x in res), len(res))
+
+    # Catégories, archives, corbeille
+    j(pont.ranger(beta_id, "Famille"))
+    verifier("categorie", "Famille" in j(pont.categories()).get("categories", []))
+    j(pont.archiver(beta_id))
+    verifier("archive", any(a.get("peer_id") == beta_id for a in j(pont.archives()).get("archives", [])))
+    j(pont.desarchiver(beta_id))
+    verifier("desarchive", not any(a.get("peer_id") == beta_id for a in j(pont.archives()).get("archives", [])))
+
+    # Ne pas déranger
+    verifier("silence", j(pont.silence(True)).get("actif") is True and j(pont.silence(False)).get("actif") is False)
+
+    # Partage par lien : Alpha sert, Bêta télécharge par le lien
+    gros = Path(base) / "partage.bin"
+    gros.write_bytes(os.urandom(300_000))
+    r = j(pont.partage_creer(str(gros)))
+    lien = r.get("lien", "")
+    verifier("partage_creer", r.get("ok") and lien, r.get("erreur"))
+    if lien:
+        try:
+            p_beta = beta(_ouvrir_partage(bk, lien))
+            fini = False
+            for _ in range(80):
+                if p_beta.complet:
+                    fini = True
+                    break
+                time.sleep(0.25)
+            verifier("partage_telecharge", fini and Path(p_beta.chemin).read_bytes() == gros.read_bytes(),
+                     getattr(p_beta, "etat", "?"))
+        except Exception as e:  # noqa: BLE001
+            echecs.append(f"partage_telecharge ({e})")
+    verifier("partages", len(j(pont.partages()).get("partages", [])) >= 1)
+
+    # Sécurité avancée (sans le bouton panique, qui viderait l'épreuve)
+    verifier("cles", j(pont.renouveler_cles("")).get("ok"))
+    verifier("anonymat", "actif" in (j(pont.anonymat()).get("anonymat") or {}))
+    verifier("reseau_local", j(pont.reseau_local()).get("ok"))
+
+    if echecs:
+        return "échec : " + " ; ".join(echecs) + f"  (réussis : {len(notes)})"
+    return f"ok ({len(notes)} vérifications : " + ", ".join(notes) + ")"
+
+
+async def _rejoindre(bk, nom, totem):
+    g = bk.groups.join_group(nom, totem)
+    bk.groups_repo.save(g)
+    return g
+
+
+async def _ouvrir_partage(bk, lien):
+    return bk.essaim.ouvrir(lien, devenir_source=False)
+
+
 def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
     """Rend le relevé complet (une ligne par étape) ; « AUTOTEST fin » à la fin."""
     sortie: list[str] = []
@@ -368,6 +485,9 @@ def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
 
         # 15. Appel vidéo : images JPEG dans les deux sens, caméra coupée.
         _log("appel_video", _eprouver_appel_video(pont, j, bk, beta_id), sortie)
+
+        # 16. Outils : sauvegarde, groupe complet, recherche, rangement, partage…
+        _log("outils", _eprouver_outils(pont, j, bk, beta, beta_id, base, totem), sortie)
     except Exception as e:  # noqa: BLE001
         import traceback
         _log("exception", f"{e.__class__.__name__}: {e} | {traceback.format_exc(limit=3)!r}", sortie)

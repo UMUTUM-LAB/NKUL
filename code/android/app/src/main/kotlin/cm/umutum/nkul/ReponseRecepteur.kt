@@ -44,7 +44,7 @@ class ReponseRecepteur : BroadcastReceiver() {
     private fun confirmer(ctx: Context, nm: NotificationManager, pair: String, message: String) {
         val n = Notification.Builder(ctx, NkulService.CANAL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("NKUL")
+            .setContentTitle(tr("NKUL"))
             .setContentText(message)
             .setContentIntent(NkulService.ouvrirAppli(ctx, pair))
             .setAutoCancel(true)

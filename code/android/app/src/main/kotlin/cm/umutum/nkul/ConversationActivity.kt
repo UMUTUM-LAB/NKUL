@@ -112,7 +112,7 @@ class ConversationActivity : EcranNkul() {
             setPadding(dp(8), dp(6), dp(8), dp(8))
             setBackgroundColor(couleur(R.color.surface))
         }
-        if (pair.isNotEmpty()) {
+        run {
             barre.addView(boutonIcone(R.drawable.ic_joindre, "Joindre : photo, fichier, message vocal ou vidéo", null, R.color.accent_texte) {
                 choisirPieceJointe()
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -128,12 +128,11 @@ class ConversationActivity : EcranNkul() {
         barre.ajouter(saisie, 0, WRAP, 1f)
         Orthographe.surveiller(this, saisie)
         // Champ vide : le bouton enregistre un message vocal ; texte saisi : il l'envoie.
-        boutonEnvoyer = boutonIcone(if (pair.isNotEmpty()) R.drawable.ic_micro else R.drawable.ic_envoyer,
-            if (pair.isNotEmpty()) "Enregistrer un message vocal" else "Envoyer") {
-            if (pair.isNotEmpty() && saisie.text.isBlank()) commencerVocal() else envoyer()
+        boutonEnvoyer = boutonIcone(R.drawable.ic_micro, "Enregistrer un message vocal") {
+            if (saisie.text.isBlank()) commencerVocal() else envoyer()
         }
         barre.ajouter(boutonEnvoyer, dp(46), dp(46))
-        if (pair.isNotEmpty()) saisie.addTextChangedListener(object : android.text.TextWatcher {
+        saisie.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(t: android.text.Editable?) {
@@ -206,8 +205,15 @@ class ConversationActivity : EcranNkul() {
                 if (r.ok()) { messages = (r.optJSONArray("fil") ?: JSONArray()).objets(); adaptateur.notifyDataSetChanged() }
             }
         } else {
-            Noyau.async("conversation_groupe", groupe, 80) { r ->
-                if (r.ok()) { messages = (r.optJSONArray("messages") ?: JSONArray()).objets(); adaptateur.notifyDataSetChanged() }
+            Noyau.async("fil_groupe", groupe, 80) { r ->
+                if (r.ok()) { messages = (r.optJSONArray("fil") ?: JSONArray()).objets(); adaptateur.notifyDataSetChanged() }
+                else { bulle(r.erreur()); finish() }
+            }
+            Noyau.async("groupe", groupe) { r ->
+                r.optJSONObject("groupe")?.let { g ->
+                    title = g.optString("nom")
+                    actionBar?.subtitle = "${g.optJSONArray("membres")?.length() ?: 0} " + tr("membre(s)")
+                }
             }
         }
     }
@@ -281,7 +287,7 @@ class ConversationActivity : EcranNkul() {
             Tuile(R.drawable.ic_micro, "Message vocal", R.color.tuile_vocal) { commencerVocal() },
             Tuile(R.drawable.ic_video, "Message vidéo", R.color.tuile_video) {
                 startActivity(Intent(this, MessageVideoActivity::class.java)
-                    .putExtra("peer_id", pair).putExtra("nom", title.toString()))
+                    .putExtra("peer_id", pair).putExtra("group_id", groupe).putExtra("nom", title.toString()))
             },
         ))
     }
@@ -308,8 +314,9 @@ class ConversationActivity : EcranNkul() {
         finVocal()
         if (r == null) { bulle("Message trop court : gardez l'enregistrement au moins une seconde."); return }
         val (f, duree) = r
-        Noyau.async("envoyer_media", pair, f.absolutePath, "vocal", duree, "") { res ->
-            if (!res.ok()) bulle(res.erreur())
+        val (fonction, cible) = if (groupe.isNotEmpty()) "envoyer_media_groupe" to groupe else "envoyer_media" to pair
+        Noyau.async(fonction, cible, f.absolutePath, "vocal", duree, "") { res ->
+            if (!res.ok()) bulle(res.erreur()) else echecsGroupe(res).takeIf { it.isNotEmpty() }?.let { bulle(it.trim()) }
             rafraichir()
         }
     }
@@ -352,9 +359,17 @@ class ConversationActivity : EcranNkul() {
         }
     }
 
+    /** Dans un groupe : les membres injoignables, s'il y en a. */
+    private fun echecsGroupe(r: JSONObject): String {
+        val e = r.optJSONArray("echecs") ?: return ""
+        if (e.length() == 0) return ""
+        return "\n" + tr("Non proposé à :") + " " + (0 until e.length()).joinToString(" ; ") { e.getString(it) }
+    }
+
     private fun proposerChemin(f: File) {
-        Noyau.async("envoyer_fichier", pair, f.absolutePath) { r ->
-            bulle(if (r.ok()) "Photo envoyée." else r.erreur())
+        val (fonction, cible) = if (groupe.isNotEmpty()) "envoyer_fichier_groupe" to groupe else "envoyer_fichier" to pair
+        Noyau.async(fonction, cible, f.absolutePath) { r ->
+            bulle(if (r.ok()) tr("Photo envoyée.") + echecsGroupe(r) else r.erreur())
             rafraichir()
         }
     }
@@ -370,10 +385,11 @@ class ConversationActivity : EcranNkul() {
             val copie = File(dossier, nom.replace("/", "_"))
             val r = runCatching {
                 contentResolver.openInputStream(uri)!!.use { i -> copie.outputStream().use { i.copyTo(it) } }
-                Noyau.appel("envoyer_fichier", pair, copie.absolutePath)
+                if (groupe.isNotEmpty()) Noyau.appel("envoyer_fichier_groupe", groupe, copie.absolutePath)
+                else Noyau.appel("envoyer_fichier", pair, copie.absolutePath)
             }.getOrElse { Noyau.erreur(it.message ?: "Lecture impossible.") }
             Noyau.ecran {
-                bulle(if (r.ok()) "Fichier proposé : $nom" else r.erreur())
+                bulle(if (r.ok()) tr("Fichier proposé :") + " $nom" + echecsGroupe(r) else r.erreur())
                 rafraichir()
             }
         }
@@ -395,6 +411,7 @@ class ConversationActivity : EcranNkul() {
             menu.add(0, 3, 2, "Renommer")
             menu.add(0, 4, 3, if (fiche?.optBoolean("bloque") == true) "Débloquer" else "Bloquer")
         } else {
+            menu.add(0, 8, 0, "Infos du groupe")
             menu.add(0, 5, 0, "Inviter des correspondants")
         }
         return true
@@ -409,6 +426,7 @@ class ConversationActivity : EcranNkul() {
             }
             4 -> Noyau.async("bloquer", pair, fiche?.optBoolean("bloque") != true) { rafraichir() }
             5 -> inviter()
+            8 -> startActivity(Intent(this, GroupeActivity::class.java).putExtra("group_id", groupe))
             6, 7 -> {
                 val c = fiche
                 when {
@@ -430,7 +448,7 @@ class ConversationActivity : EcranNkul() {
         val moi = m.optBoolean("sortant")
         val choix = mutableListOf("Copier", "Transférer…", "Supprimer de ce téléphone")
         if (moi && groupe.isEmpty()) choix.add("État de remise")
-        AlertDialog.Builder(this).setItems(choix.toTypedArray()) { _, n ->
+        AlertDialog.Builder(this).setItems(choix.map { tr(it) }.toTypedArray()) { _, n ->
             when (choix[n]) {
                 "Copier" -> {
                     getSystemService(android.content.ClipboardManager::class.java)
@@ -442,14 +460,14 @@ class ConversationActivity : EcranNkul() {
                     "Il disparaît de ce téléphone ; votre correspondant garde le sien.", "Supprimer") {
                     Noyau.async("supprimer_message", m.optString("id")) { rafraichir() }
                 }
-                "État de remise" -> AlertDialog.Builder(this).setTitle("État du message")
-                    .setMessage(when {
+                "État de remise" -> AlertDialog.Builder(this).setTitle(tr("État du message"))
+                    .setMessage(tr(when {
                         m.optBoolean("lu") -> "✓✓ lu — remis et lu par votre correspondant."
                         m.optBoolean("remis") -> "✓ — remis sur l'appareil de votre correspondant, pas encore lu."
                         else -> "En attente — votre correspondant est hors ligne ; le message lui sera " +
                             "remis dès qu'il sera joignable."
-                    } + "\n\nUn correspondant peut désactiver l'envoi de ses confirmations de lecture.")
-                    .setPositiveButton("OK", null).show()
+                    } + "\n\nUn correspondant peut désactiver l'envoi de ses confirmations de lecture."))
+                    .setPositiveButton(tr("OK"), null).show()
             }
         }.show()
     }
@@ -461,7 +479,7 @@ class ConversationActivity : EcranNkul() {
         val present = chemin.isNotEmpty() && File(chemin).exists() && (t.optBoolean("sortant") || t.optString("etat") == "complet")
         if (!present) { bulle("Le fichier n'est pas (encore) sur ce téléphone."); return }
         val choix = arrayOf("Ouvrir avec…", "Enregistrer dans Téléchargements", "Partager")
-        AlertDialog.Builder(this).setTitle(nom).setItems(choix) { _, n ->
+        AlertDialog.Builder(this).setTitle(tr(nom)).setItems(choix.map { tr(it) }.toTypedArray()) { _, n ->
             when (n) {
                 0 -> ouvrirAvec(chemin, nom)
                 1 -> enregistrer(t)
@@ -528,19 +546,19 @@ class ConversationActivity : EcranNkul() {
             val gens = (r.optJSONArray("contacts") ?: JSONArray()).objets()
                 .filter { it.optString("peer_id") != pair && !it.optBoolean("bloque") }
             if (gens.isEmpty()) { bulle("Aucun autre correspondant."); return@async }
-            AlertDialog.Builder(this).setTitle("Transférer à…")
+            AlertDialog.Builder(this).setTitle(tr("Transférer à…"))
                 .setItems(gens.map { it.optString("nom") }.toTypedArray()) { _, n ->
                     Noyau.async("transferer", m.optString("id"), gens[n].optString("peer_id")) { res ->
                         bulle(if (res.ok()) "Transféré à ${gens[n].optString("nom")}." else res.erreur())
                     }
-                }.setNegativeButton("Annuler", null).show()
+                }.setNegativeButton(tr("Annuler"), null).show()
         }
     }
 
     private fun choisirEphemere() {
         val durees = intArrayOf(0, 30, 300, 3600, 86400, 604800)
         val libelles = durees.map { if (it == 0) "Désactivés" else dureeLibelle(it) }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Les messages s'effacent après…").setItems(libelles) { _, n ->
+        AlertDialog.Builder(this).setTitle(tr("Les messages s'effacent après…")).setItems(libelles.map { tr(it) }.toTypedArray()) { _, n ->
             Noyau.async("ephemere", pair, durees[n]) { r -> if (!r.ok()) bulle(r.erreur()); rafraichir() }
         }.show()
     }
@@ -550,14 +568,14 @@ class ConversationActivity : EcranNkul() {
             val gens = (r.optJSONArray("contacts") ?: JSONArray()).objets().filter { it.optBoolean("authentifie") }
             if (gens.isEmpty()) { bulle("Aucun correspondant authentifié à inviter."); return@async }
             val coches = BooleanArray(gens.size)
-            AlertDialog.Builder(this).setTitle("Inviter dans le groupe")
+            AlertDialog.Builder(this).setTitle(tr("Inviter dans le groupe"))
                 .setMultiChoiceItems(gens.map { it.optString("nom") }.toTypedArray(), coches) { _, n, oui -> coches[n] = oui }
-                .setPositiveButton("Inviter") { _, _ ->
+                .setPositiveButton(tr("Inviter")) { _, _ ->
                     val choisis = gens.filterIndexed { n, _ -> coches[n] }.map { it.optString("peer_id") }
                     if (choisis.isNotEmpty()) Noyau.async("inviter", groupe, ArrayList(choisis)) { res ->
                         bulle(if (res.ok()) "Invitation envoyée." else res.erreur())
                     }
-                }.setNegativeButton("Annuler", null).show()
+                }.setNegativeButton(tr("Annuler"), null).show()
         }
     }
 
@@ -580,7 +598,7 @@ class ConversationActivity : EcranNkul() {
                 background = fond(if (moi) R.color.bulle_moi else R.color.bulle_lui, 14, if (moi) null else R.color.ligne)
                 setPadding(dp(12), dp(8), dp(12), dp(6))
             }
-            if (groupe.isNotEmpty() && !moi) boite.ajouter(ctx.texte(m.optString("auteur"), 12.5f, R.color.accent_texte, gras = true))
+            if (groupe.isNotEmpty() && !moi) boite.ajouter(ctx.texte(m.optString("auteur"), 12.5f, R.color.accent_texte, gras = true, brut = true))
             val meta = android.text.SpannableStringBuilder(heure(m.optDouble("heure")))
             if (m.optString("genre") == "fichier") {
                 corpsFichier(m, boite)
@@ -601,7 +619,7 @@ class ConversationActivity : EcranNkul() {
                     "text" -> m.optString("texte")
                     else -> "📎 " + m.optString("texte").ifEmpty { m.optString("nature", "fichier") }
                 }
-                boite.ajouter(ctx.texte(corps, 15.5f).apply { setTextIsSelectable(true) })
+                boite.ajouter(ctx.texte(corps, 15.5f, brut = true).apply { setTextIsSelectable(true) })
                 if (m.optLong("expire_a") > 0) meta.append("  ⏱")
                 if (moi && groupe.isEmpty()) {
                     // en attente · ✓ remis · ✓✓ lu — la convention du PC, en couleur
@@ -711,7 +729,7 @@ class ConversationActivity : EcranNkul() {
                         Images.estAudio(nom, mime, nature) -> "🎤"
                         else -> "📄"
                     }
-                    boite.ajouter(ctx.texte("$icone $nom", 15f, gras = true).apply {
+                    boite.ajouter(ctx.texte("$icone $nom", 15f, gras = true, brut = true).apply {
                         maxLines = 2
                         if (present) setOnClickListener { ouvrirFichier(t) }
                     })

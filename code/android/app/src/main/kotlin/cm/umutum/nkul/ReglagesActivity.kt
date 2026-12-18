@@ -22,6 +22,9 @@ class ReglagesActivity : EcranNkul() {
     private lateinit var accuses: android.widget.Switch
     private lateinit var correcteur: android.widget.Switch
     private lateinit var boutonBt: android.widget.Button
+    private lateinit var silence: android.widget.Switch
+    private lateinit var etatAnonymat: android.widget.TextView
+    private lateinit var majAuto: android.widget.Switch
     private var btSouhaite = false
 
     override fun construire() {
@@ -68,6 +71,41 @@ class ReglagesActivity : EcranNkul() {
         racine.ajouter(encadre(titre("Messages"), accuses, sousTitre(accuses.tag as String),
             correcteur, sousTitre(correcteur.tag as String)))
 
+        racine.ajouter(encadre(
+            titre("Sauvegarde"),
+            sousTitre("Votre identité, vos correspondants et vos messages, chiffrés dans un fichier à garder hors du " +
+                "téléphone. Indispensable : sans elle, un téléphone perdu emporte votre identité NKUL."),
+            bouton("Sauvegarder ou restaurer…") { startActivity(Intent(this, SauvegardeActivity::class.java)) }
+        ))
+
+        silence = interrupteur("Ne pas déranger",
+            "Aucun son ni vibration pour les messages ; les appels s'affichent sans sonner. Les alertes de " +
+                "sécurité passent toujours.") { oui ->
+            Noyau.async("silence", oui) { r -> Noyau.silence = r.optBoolean("actif") }
+        }
+        racine.ajouter(encadre(titre("Notifications"), silence, sousTitre(silence.tag as String),
+            bouton("Son des messages…", principal = false) { reglerCanal(NkulService.CANAL_MESSAGES) },
+            bouton("Notifications des appels…", principal = false) { reglerCanal(NkulService.CANAL_APPELS) }))
+
+        val taille = Affichage.TAILLES.indexOfFirst { Math.abs(it - Affichage.echelle) < 0.01f }.coerceAtLeast(0)
+        racine.ajouter(encadre(
+            titre("Affichage"),
+            bouton("Taille du texte : " + tr(Affichage.NOMS_TAILLES[taille]), principal = false) {
+                choisir("Taille du texte", Affichage.NOMS_TAILLES.toList()) { n ->
+                    Affichage.regler(this, nouvelleEchelle = Affichage.TAILLES[n])
+                    bulle("Appliqué aux écrans que vous ouvrez désormais.")
+                    recreate()
+                }
+            },
+            bouton(if (Affichage.langue == "en") "Language: English" else "Langue : français", principal = false) {
+                choisir("Langue / Language", listOf("Français", "English")) { n ->
+                    Affichage.regler(this, nouvelleLangue = if (n == 1) "en" else "fr")
+                    recreate()
+                }
+            },
+            sousTitre("Les messages, les noms et les réponses de la console ne sont jamais traduits.")
+        ))
+
         etatBt = sousTitre("…")
         boutonBt = bouton("Activer le Bluetooth", principal = false) { basculerBluetooth() }
         racine.ajouter(encadre(
@@ -104,10 +142,27 @@ class ReglagesActivity : EcranNkul() {
         ))
 
         racine.ajouter(encadre(
+            titre("Wi-Fi sans routeur"),
+            sousTitre("Se retrouver entre téléphones et PC NKUL sans box ni Internet : un appareil ouvre un réseau " +
+                "Wi-Fi, les autres le rejoignent."),
+            bouton("Ouvrir ou rejoindre un réseau…", principal = false) { startActivity(Intent(this, WifiLocalActivity::class.java)) }
+        ))
+
+        racine.ajouter(encadre(
             titre("Écran éteint"),
             sousTitre("NKUL n'a pas de serveur pour réveiller votre téléphone : il reste à l'écoute lui-même. " +
                 "Si Android l'endort pour économiser la batterie, les messages n'arrivent qu'à la réouverture."),
             bouton("Ne pas restreindre la batterie de NKUL", principal = false) { batterie() }
+        ))
+
+        etatAnonymat = sousTitre("…")
+        racine.ajouter(encadre(
+            titre("Anonymat"),
+            sousTitre("Le routage en oignon fait passer vos messages par plusieurs relais : aucun ne sait à la fois " +
+                "qui écrit et à qui."),
+            etatAnonymat,
+            ligne(8).ajouter(bouton("Activer", principal = false) { Noyau.async("anonymat_regler", true) { majAnonymat() } }, 0, WRAP, 1f)
+                .ajouter(bouton("Désactiver", principal = false) { Noyau.async("anonymat_regler", false) { majAnonymat() } }, 0, WRAP, 1f)
         ))
 
         racine.ajouter(encadre(
@@ -116,6 +171,13 @@ class ReglagesActivity : EcranNkul() {
             bouton("Verrouiller maintenant", principal = false) {
                 Noyau.async("verrouiller") { r -> bulle(if (r.ok()) "Clé verrouillée en mémoire." else r.erreur()) }
             },
+            bouton("Renouveler les clés de session", principal = false) {
+                Noyau.async("renouveler_cles", "") { r ->
+                    bulle(if (r.ok()) "${r.optInt("nombre")} " + tr("clé(s) de session renouvelée(s). Les échanges passés restent illisibles même si votre identité était un jour compromise.") else r.erreur())
+                }
+            },
+            bouton("Changer d'identité…", principal = false) { nouvelleIdentite() },
+            bouton("Bouton panique", danger = true) { panique() },
             bouton("Arrêter NKUL", danger = true) {
                 confirmer("Arrêter NKUL ?", "Le nœud s'arrête : plus aucun message ne sera reçu jusqu'à la réouverture.", "Arrêter") {
                     Noyau.async("fermer") {
@@ -127,6 +189,18 @@ class ReglagesActivity : EcranNkul() {
             }
         ))
 
+        majAuto = interrupteur("Vérifier les nouvelles versions",
+            "Une fois par jour, NKUL lit la dernière version publiée sur le dépôt du projet. C'est la seule " +
+                "connexion qui ne passe pas par vos correspondants : elle est désactivée par défaut.") { oui ->
+            MiseAJour.regler(this, active = oui)
+        }
+        majAuto.isChecked = MiseAJour.active(this)
+        racine.ajouter(encadre(titre("Mises à jour"), majAuto, sousTitre(majAuto.tag as String),
+            bouton("Vérifier maintenant", principal = false) { MiseAJour.verifier(this, manuel = true) },
+            bouton("Adresse de vérification…", principal = false) {
+                demanderTexte("Adresse des versions", "URL", MiseAJour.adresse(this)) { MiseAJour.regler(this, adresse = it.trim()) }
+            }))
+
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         racine.ajouter(sousTitre("NKUL $version pour Android — même noyau, même protocole que sous Windows et Linux.\n" +
             "Auteur : Metsiem Éric Gabriel"))
@@ -136,7 +210,7 @@ class ReglagesActivity : EcranNkul() {
     /** Un interrupteur avec son explication ; l'action ne part que sur un geste de l'utilisateur. */
     private fun interrupteur(titre: String, explication: String, action: (Boolean) -> Unit) =
         android.widget.Switch(this).apply {
-            text = titre
+            text = tr(titre)
             textSize = 15f
             setTextColor(couleur(R.color.encre))
             setPadding(0, dp(6), 0, dp(2))
@@ -145,6 +219,8 @@ class ReglagesActivity : EcranNkul() {
         }
 
     override fun rafraichir() {
+        Noyau.async("silence") { r -> if (r.ok()) { silence.isChecked = r.optBoolean("actif"); Noyau.silence = silence.isChecked } }
+        majAnonymat()
         Noyau.async("reglage", "messages.accuses_lecture") { r -> accuses.isChecked = r.opt("valeur") != false }
         Noyau.async("reglage", "ui.orthographe") { r -> correcteur.isChecked = r.opt("valeur") != false }
         majBluetooth()
@@ -155,6 +231,54 @@ class ReglagesActivity : EcranNkul() {
                 "contacts" -> "Actuellement : vos correspondants seulement."
                 "approuves" -> "Actuellement : vos correspondants vérifiés seulement."
                 else -> "Actuellement : tout le monde (désactivée)."
+            }
+        }
+    }
+
+    private fun majAnonymat() {
+        Noyau.async("anonymat") { r ->
+            val a = r.optJSONObject("anonymat") ?: run { etatAnonymat.text = r.erreur(); return@async }
+            etatAnonymat.text = if (a.optBoolean("actif"))
+                tr("Actif") + " · ${a.optInt("sauts")} " + tr("relais par message") + " · ${a.optInt("relais_disponibles")} " + tr("relais disponible(s)")
+            else tr("Désactivé : vos messages vont directement au correspondant (toujours chiffrés).")
+        }
+    }
+
+    private fun reglerCanal(canal: String) {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, canal))
+        }.onFailure { bulle("Réglage indisponible sur ce téléphone.") }
+    }
+
+    private fun nouvelleIdentite() {
+        confirmer("Changer d'identité ?",
+            "Une identité neuve remplace l'actuelle (archivée, pas détruite). Vos correspondants ne vous reconnaîtront " +
+                "plus : il faudra leur redonner votre carte et refaire vos groupes. L'historique est conservé.", "Continuer") {
+            demanderTexte("Confirmer par la phrase secrète", "Votre phrase secrète") { phrase ->
+                Noyau.async("nouvelle_identite", phrase) { r ->
+                    if (!r.ok()) { bulle(r.erreur()); return@async }
+                    android.app.AlertDialog.Builder(this).setTitle(tr("Identité remplacée"))
+                        .setMessage(tr("Nouvelle empreinte :") + "\n" + r.optString("empreinte") + "\n\n" +
+                            tr("Montrez votre nouvelle carte à vos correspondants."))
+                        .setPositiveButton(tr("Ma carte")) { _, _ -> startActivity(Intent(this, CarteActivity::class.java)) }
+                        .show()
+                }
+            }
+        }
+    }
+
+    /** Effacement immédiat : messages, groupes, sessions, journal ; NKUL se ferme. */
+    private fun panique() {
+        confirmer("Bouton panique",
+            "Efface immédiatement tous les messages, les groupes, les clés de session et le journal, puis ferme " +
+                "NKUL. Votre identité et vos correspondants sont gardés. Irréversible.", "Tout effacer") {
+            Noyau.async("panique") {
+                Noyau.async("fermer") {
+                    Noyau.noterOuvert(false)
+                    NkulService.arreter(this)
+                    finishAffinity()
+                }
             }
         }
     }
@@ -235,7 +359,7 @@ class ReglagesActivity : EcranNkul() {
                 etatLora.text = "Aucune radio Meshtastic trouvée. Allumez-la, Bluetooth activé, et approchez-la."
                 return@chercher
             }
-            android.app.AlertDialog.Builder(this).setTitle("Radio Meshtastic")
+            android.app.AlertDialog.Builder(this).setTitle(tr("Radio Meshtastic"))
                 .setItems(radios.map { "${it.first}\n${it.second}" }.toTypedArray()) { _, n ->
                     val adresse = radios[n].second
                     etatLora.text = "Connexion à la radio ${radios[n].first}… (code d'appairage : 123456 par défaut)"
@@ -244,7 +368,7 @@ class ReglagesActivity : EcranNkul() {
                         bulle("LoRa : ${rapport.ifBlank { "demande envoyée" }}")
                         majLora()
                     }
-                }.setNegativeButton("Annuler") { _, _ -> majLora() }.show()
+                }.setNegativeButton(tr("Annuler")) { _, _ -> majLora() }.show()
         }
     }
 
@@ -315,7 +439,7 @@ class ReglagesActivity : EcranNkul() {
     private fun choisirListe() {
         val valeurs = arrayOf("off", "contacts", "approuves")
         val libelles = arrayOf("Tout le monde", "Mes correspondants", "Mes correspondants vérifiés")
-        AlertDialog.Builder(this).setTitle("Qui peut vous écrire ?").setItems(libelles) { _, n ->
+        AlertDialog.Builder(this).setTitle(tr("Qui peut vous écrire ?")).setItems(libelles.map { tr(it) }.toTypedArray()) { _, n ->
             console("/listeblanche ${valeurs[n]}")
         }.show()
     }

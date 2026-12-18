@@ -78,8 +78,8 @@ class NkulService : Service() {
         if (!Noyau.ouvert) {
             val n = Notification.Builder(this, CANAL_MESSAGES)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setContentTitle("NKUL est verrouillé")
-                .setContentText("Android a fermé NKUL. Touchez pour le rouvrir et recevoir vos messages.")
+                .setContentTitle(tr("NKUL est verrouillé"))
+                .setContentText(tr("Android a fermé NKUL. Touchez pour le rouvrir et recevoir vos messages."))
                 .setContentIntent(ouvrirAppli(this, null))
                 .setAutoCancel(true)
                 .build()
@@ -117,14 +117,14 @@ class NkulService : Service() {
         val audio = PendingIntent.getActivity(this, 14, vers("decrocher_audio"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(this, CANAL_APPELS)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle(if (video) "Appel vidéo de $nom" else "Appel de $nom")
-            .setContentText(if (video) "Appel vidéo NKUL, chiffré de bout en bout" else "Appel vocal NKUL, chiffré de bout en bout")
+            .setContentTitle(tr(if (video) "Appel vidéo de $nom" else "Appel de $nom"))
+            .setContentText(tr(if (video) "Appel vidéo NKUL, chiffré de bout en bout" else "Appel vocal NKUL, chiffré de bout en bout"))
             .setCategory(Notification.CATEGORY_CALL)
             .setFullScreenIntent(ecran, true)
             .setContentIntent(ecran)
-            .addAction(Notification.Action.Builder(null, "Refuser", non).build())
-        if (video) b.addAction(Notification.Action.Builder(null, "Audio seul", audio).build())
-        b.addAction(Notification.Action.Builder(null, if (video) "Vidéo" else "Décrocher", oui).build())
+            .addAction(Notification.Action.Builder(null, tr("Refuser"), non).build())
+        if (video) b.addAction(Notification.Action.Builder(null, tr("Audio seul"), audio).build())
+        b.addAction(Notification.Action.Builder(null, tr(if (video) "Vidéo" else "Décrocher"), oui).build())
             .setOngoing(true)
             .setTimeoutAfter(60_000)
         val n = b.build()
@@ -134,6 +134,7 @@ class NkulService : Service() {
     /** Un message arrive : on prévient, sauf si sa conversation est à l'écran. */
     private fun traiter(ev: JSONObject) {
         val type = ev.optString("type")
+        if (type == "notifications.silence") { Noyau.silence = ev.optBoolean("actif"); return }
         if (type == "call.incoming") { appelEntrant(ev); return }
         if (type == "call.ended" || type == "call.active" || type == "call.rejected") {
             runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_APPEL) }
@@ -146,10 +147,11 @@ class NkulService : Service() {
         if (Noyau.ecransVisibles > 0 && type == "group.message") return
         val (titre, corps) = when (type) {
             "message.received" -> ev.optString("nom", "Nouveau message") to ev.optString("apercu", "")
-            "transfer.offered" -> "Fichier proposé" to "Un correspondant vous propose un fichier."
-            else -> "Message de groupe" to "Nouveau message dans un groupe."
+            "transfer.offered" -> tr("Fichier proposé") to tr("Un correspondant vous propose un fichier.")
+            else -> tr("Message de groupe") to tr("Nouveau message dans un groupe.")
         }
-        val b = Notification.Builder(this, CANAL_MESSAGES)
+        // Ne pas déranger : même notification, sur le canal sans son ni vibration
+        val b = Notification.Builder(this, if (Noyau.silence) CANAL_SILENCE else CANAL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(titre)
             .setContentText(corps)
@@ -158,11 +160,11 @@ class NkulService : Service() {
             .setContentIntent(ouvrirAppli(this, pair.ifEmpty { null }))
         // Répondre sans ouvrir l'application, ou marquer comme lu
         if (type == "message.received" && pair.isNotEmpty()) {
-            b.addAction(Notification.Action.Builder(null, "Répondre", ReponseRecepteur.intention(this, pair, true))
-                .addRemoteInput(android.app.RemoteInput.Builder(ReponseRecepteur.CLE_TEXTE).setLabel("Votre réponse").build())
+            b.addAction(Notification.Action.Builder(null, tr("Répondre"), ReponseRecepteur.intention(this, pair, true))
+                .addRemoteInput(android.app.RemoteInput.Builder(ReponseRecepteur.CLE_TEXTE).setLabel(tr("Votre réponse")).build())
                 .setAllowGeneratedReplies(false)
                 .build())
-            b.addAction(Notification.Action.Builder(null, "Marquer comme lu", ReponseRecepteur.intention(this, pair, false)).build())
+            b.addAction(Notification.Action.Builder(null, tr("Marquer comme lu"), ReponseRecepteur.intention(this, pair, false)).build())
         }
         val nm = getSystemService(NotificationManager::class.java)
         runCatching { nm.notify(if (pair.isNotEmpty()) pair.hashCode() else numero++, b.build()) }
@@ -181,14 +183,14 @@ class NkulService : Service() {
         val historique = PendingIntent.getActivity(this, 13,
             Intent(this, AppelsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CANAL_MESSAGES)
+        val n = Notification.Builder(this, if (Noyau.silence) CANAL_SILENCE else CANAL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("Appel manqué")
+            .setContentTitle(tr("Appel manqué"))
             .setContentText(nom)
             .setCategory(Notification.CATEGORY_MISSED_CALL)
             .setContentIntent(historique)
             .setAutoCancel(true)
-            .addAction(Notification.Action.Builder(null, "Rappeler", rappeler).build())
+            .addAction(Notification.Action.Builder(null, tr("Rappeler"), rappeler).build())
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(pair.hashCode() + 7, n) }
     }
@@ -197,6 +199,7 @@ class NkulService : Service() {
         const val CANAL_NOEUD = "noeud"
         const val CANAL_MESSAGES = "messages"
         const val CANAL_APPELS = "appels"
+        const val CANAL_SILENCE = "silence"
         const val NOTIF_APPEL = 3
         const val ACTION_APPEL_DEBUT = "cm.umutum.nkul.APPEL_DEBUT"
         const val ACTION_APPEL_FIN = "cm.umutum.nkul.APPEL_FIN"
@@ -211,6 +214,8 @@ class NkulService : Service() {
                 NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
             nm.createNotificationChannel(NotificationChannel(CANAL_MESSAGES, ctx.getString(R.string.canal_messages),
                 NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CANAL_SILENCE, "Ne pas déranger",
+                NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false) })
             nm.createNotificationChannel(NotificationChannel(CANAL_APPELS, "Appels",
                 NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)               // l'écran d'appel sonne lui-même

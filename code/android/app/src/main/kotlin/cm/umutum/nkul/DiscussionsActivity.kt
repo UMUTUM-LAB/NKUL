@@ -31,6 +31,10 @@ class DiscussionsActivity : EcranNkul() {
     private lateinit var ongletG: TextView
     private lateinit var identite: TextView
     private val adaptateur = Adaptateur()
+    /** Filtre par catégorie (Famille, Travail…) ; vide : tout. */
+    private var categorie = ""
+    private lateinit var filtres: android.widget.HorizontalScrollView
+    private lateinit var rangeeFiltres: LinearLayout
 
     override fun construire() {
         title = "NKUL"   // reste le nom lu par les lecteurs d'écran
@@ -63,6 +67,11 @@ class DiscussionsActivity : EcranNkul() {
         ongletP = onglet("À proximité") { ongletGroupes = false; ongletProche = true; rechercher(); rafraichir() }
         onglets.ajouter(ongletD, 0, WRAP, 1f).ajouter(ongletG, 0, WRAP, 1f).ajouter(ongletP, 0, WRAP, 1.2f)
         racine.ajouter(onglets)
+        rangeeFiltres = ligne(8).apply { setPadding(dp(12), 0, dp(12), dp(6)) }
+        filtres = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; visibility = View.GONE; addView(rangeeFiltres)
+        }
+        racine.ajouter(filtres)
 
         liste = ListView(this).apply {
             adapter = adaptateur
@@ -75,6 +84,7 @@ class DiscussionsActivity : EcranNkul() {
         vide = colonne(12, 24).apply { gravity = Gravity.CENTER; visibility = View.GONE }
         racine.ajouter(liste, MATCH, 0, 1f).ajouter(vide, MATCH, 0, 1f)
         setContentView(racine)
+        MiseAJour.verifierSiDu(this)
     }
 
     private fun onglet(t: String, action: () -> Unit) = texte(t, 15f, gras = true).apply {
@@ -96,11 +106,31 @@ class DiscussionsActivity : EcranNkul() {
             ongletGroupes -> "groupes" to "groupes"
             else -> "contacts" to "contacts"
         }
+        Noyau.async("silence") { r -> if (r.ok()) Noyau.silence = r.optBoolean("actif") }
         Noyau.async(fonction) { r ->
             if (!r.ok()) { bulle(r.erreur()); return@async }
-            elements = (r.optJSONArray(cle) ?: org.json.JSONArray()).objets()
+            val tous = (r.optJSONArray(cle) ?: org.json.JSONArray()).objets()
+            val discussions = !ongletGroupes && !ongletProche
+            val cats = if (discussions) tous.map { it.optString("categorie") }.filter { it.isNotEmpty() }.distinct().sorted() else emptyList()
+            if (categorie.isNotEmpty() && categorie !in cats) categorie = ""
+            majFiltres(cats)
+            elements = if (discussions && categorie.isNotEmpty()) tous.filter { it.optString("categorie") == categorie } else tous
             adaptateur.notifyDataSetChanged()
             montrerVide(elements.isEmpty())
+        }
+    }
+
+    /** Pastilles de catégories, s'il y en a : Tous · Famille · Travail… */
+    private fun majFiltres(cats: List<String>) {
+        filtres.visibility = if (cats.isEmpty()) View.GONE else View.VISIBLE
+        rangeeFiltres.removeAllViews()
+        for (c in listOf("") + cats) {
+            val actif = c == categorie
+            rangeeFiltres.addView(texte(if (c.isEmpty()) tr("Tous") else c, 13.5f, if (actif) R.color.blanc else R.color.accent_texte, gras = actif, brut = true).apply {
+                background = if (actif) fond(R.color.petrole, 14) else fond(R.color.surface, 14, R.color.ligne)
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                setOnClickListener { categorie = c; rafraichir() }
+            })
         }
     }
 
@@ -155,23 +185,50 @@ class DiscussionsActivity : EcranNkul() {
     }
 
     private fun menuElement(e: JSONObject) {
-        if (e.has("group_id")) return
+        if (e.has("group_id")) {
+            startActivity(Intent(this, GroupeActivity::class.java).putExtra("group_id", e.optString("group_id")))
+            return
+        }
+        if (e.has("source")) return
         val pid = e.optString("peer_id")
         val bloque = e.optBoolean("bloque")
-        val choix = arrayOf("Vérifier l'identité", "Renommer", if (bloque) "Débloquer" else "Bloquer", "Supprimer")
-        AlertDialog.Builder(this).setTitle(e.optString("nom")).setItems(choix) { _, n ->
+        val choix = listOf("Vérifier l'identité", "Renommer", "Ranger dans une catégorie…", "Archiver",
+            if (bloque) "Débloquer" else "Bloquer", "Supprimer")
+        AlertDialog.Builder(this).setTitle(tr(e.optString("nom"))).setItems(choix.map { tr(it) }.toTypedArray()) { _, n ->
             when (n) {
                 0 -> startActivity(Intent(this, VerificationActivity::class.java).putExtra("peer_id", pid))
                 1 -> demanderTexte("Renommer", "Nom", e.optString("nom")) { nom ->
                     Noyau.async("renommer", pid, nom) { rafraichir() }
                 }
-                2 -> Noyau.async("bloquer", pid, !bloque) { rafraichir() }
-                3 -> confirmer("Supprimer ${e.optString("nom")} ?",
+                2 -> rangerDans(pid, e.optString("categorie"))
+                3 -> Noyau.async("archiver", pid) { r ->
+                    bulle(if (r.ok()) tr("Archivé : retrouvez-le dans Archives et corbeille.") else r.erreur()); rafraichir()
+                }
+                4 -> Noyau.async("bloquer", pid, !bloque) { rafraichir() }
+                5 -> confirmer(tr("Supprimer") + " ${e.optString("nom")} ?",
                     "La conversation part à la corbeille ; le correspondant n'est pas prévenu.", "Supprimer") {
                     Noyau.async("supprimer", pid, "corbeille") { r -> if (!r.ok()) bulle(r.erreur()); rafraichir() }
                 }
             }
         }.show()
+    }
+
+    /** Catégorie : une existante, une nouvelle, ou aucune. */
+    private fun rangerDans(pid: String, actuelle: String) {
+        Noyau.async("categories") { r ->
+            val cats = (r.optJSONArray("categories") ?: org.json.JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } }
+            val choix = cats + listOf(tr("Nouvelle catégorie…"), tr("Aucune catégorie"))
+            AlertDialog.Builder(this).setTitle(tr("Catégorie") + if (actuelle.isNotEmpty()) " ($actuelle)" else "")
+                .setItems(choix.toTypedArray()) { _, n ->
+                    when {
+                        n < cats.size -> Noyau.async("ranger", pid, cats[n]) { rafraichir() }
+                        n == cats.size -> demanderTexte("Nouvelle catégorie", "Famille, Travail, Église…") { c ->
+                            if (c.isNotBlank()) Noyau.async("ranger", pid, c.trim()) { rafraichir() }
+                        }
+                        else -> Noyau.async("ranger", pid, "") { rafraichir() }
+                    }
+                }.show()
+        }
     }
 
     private fun creerGroupe() {
@@ -180,28 +237,28 @@ class DiscussionsActivity : EcranNkul() {
         Noyau.async("engendrer_totem") { r -> totem.setText(r.optString("totem")) }
         val cadre = colonne(10, 20).ajouter(nom).ajouter(totem)
             .ajouter(sousTitre("Le totem chiffre le groupe. Transmettez-le de vive voix, jamais par écrit."))
-        AlertDialog.Builder(this).setTitle("Nouveau groupe").setView(cadre)
-            .setPositiveButton("Créer") { _, _ ->
+        AlertDialog.Builder(this).setTitle(tr("Nouveau groupe")).setView(cadre)
+            .setPositiveButton(tr("Créer")) { _, _ ->
                 Noyau.async("creer_groupe", nom.text.toString().trim(), totem.text.toString().trim()) { r ->
                     bulle(if (r.ok()) "Groupe créé." else r.erreur())
                     ongletGroupes = true
                     rafraichir()
                 }
-            }.setNegativeButton("Annuler", null).show()
+            }.setNegativeButton(tr("Annuler"), null).show()
     }
 
     private fun rejoindreGroupe() {
         val nom = champ("Nom ou identifiant du groupe")
         val totem = champ("Totem", mono = true)
         val cadre = colonne(10, 20).ajouter(nom).ajouter(totem)
-        AlertDialog.Builder(this).setTitle("Rejoindre un groupe").setView(cadre)
-            .setPositiveButton("Rejoindre") { _, _ ->
+        AlertDialog.Builder(this).setTitle(tr("Rejoindre un groupe")).setView(cadre)
+            .setPositiveButton(tr("Rejoindre")) { _, _ ->
                 Noyau.async("rejoindre", nom.text.toString().trim(), totem.text.toString().trim()) { r ->
                     bulle(if (r.ok()) "Groupe rejoint." else r.erreur())
                     ongletGroupes = true
                     rafraichir()
                 }
-            }.setNegativeButton("Annuler", null).show()
+            }.setNegativeButton(tr("Annuler"), null).show()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -209,10 +266,16 @@ class DiscussionsActivity : EcranNkul() {
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 1, 0, "Ajouter un correspondant").setIcon(R.drawable.ic_ajouter)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 10, 1, "Rechercher dans les messages")
         menu.add(0, 9, 1, "Appels")
         menu.add(0, 2, 1, "Ma carte")
         menu.add(0, 3, 2, "Nouveau groupe")
         menu.add(0, 4, 3, "Rejoindre un groupe")
+        menu.add(0, 11, 3, "Archives et corbeille")
+        menu.add(0, 12, 3, "Transferts")
+        menu.add(0, 13, 3, "Partages par lien")
+        menu.add(0, 14, 3, "Wi-Fi sans routeur")
+        menu.add(0, 15, 3, "Ne pas déranger").setCheckable(true).setChecked(Noyau.silence)
         menu.add(0, 5, 4, "Console")
         menu.add(0, 6, 5, "Réglages")
         menu.add(0, 7, 6, "Diagnostic")
@@ -230,6 +293,16 @@ class DiscussionsActivity : EcranNkul() {
             5 -> startActivity(Intent(this, ConsoleActivity::class.java))
             6 -> startActivity(Intent(this, ReglagesActivity::class.java))
             7 -> startActivity(Intent(this, DiagnosticActivity::class.java))
+            10 -> startActivity(Intent(this, RechercheActivity::class.java))
+            11 -> startActivity(Intent(this, RangementActivity::class.java))
+            12 -> startActivity(Intent(this, TransfertsActivity::class.java))
+            13 -> startActivity(Intent(this, PartagesActivity::class.java))
+            14 -> startActivity(Intent(this, WifiLocalActivity::class.java))
+            15 -> Noyau.async("silence", !Noyau.silence) { r ->
+                Noyau.silence = r.optBoolean("actif")
+                bulle(if (Noyau.silence) "Ne pas déranger : activé." else "Ne pas déranger : désactivé.")
+                invalidateOptionsMenu()
+            }
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -259,14 +332,16 @@ class DiscussionsActivity : EcranNkul() {
 
             val milieu = ctx.colonne(2)
             val dernier = e.optJSONObject("dernier")
-            milieu.ajouter(ctx.texte(e.optString("nom"), 16f, gras = true).apply { maxLines = 1 })
+            milieu.ajouter(ctx.texte(e.optString("nom"), 16f, gras = true, brut = true).apply { maxLines = 1 })
             val apercu = when {
-                dernier != null && !e.has("source") -> (if (dernier.optBoolean("sortant")) "Vous : " else "") + dernier.optString("texte")
+                dernier != null && !e.has("source") -> (if (dernier.optBoolean("sortant")) tr("Vous") + " : " else "") + dernier.optString("texte")
                 groupe -> "${e.optInt("membres")} membre(s)"
                 e.has("source") -> "${e.optString("source")} · ${etatLibelle(e)}"
                 else -> etatLibelle(e)
             }
-            milieu.ajouter(ctx.sousTitre(apercu).apply { maxLines = 1 })
+            val cat = e.optString("categorie")
+            milieu.ajouter(ctx.texte((if (cat.isNotEmpty() && categorie.isEmpty()) "[$cat] " else "") + apercu, 13.5f, R.color.ardoise,
+                brut = dernier != null).apply { maxLines = 1 })
             ligneV.ajouter(milieu, 0, WRAP, 1f)
 
             val droite = ctx.colonne(4).apply { gravity = Gravity.END }

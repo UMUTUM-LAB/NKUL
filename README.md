@@ -44,7 +44,17 @@ lecteurs intégrés), les autres s'ouvrent avec l'application adaptée. Le
 trombone ouvre le panneau « Joindre » : photo prise sur le moment, galerie,
 document, message vocal (Ogg/Opus, comme sur PC) ou message vidéo (MP4) ; le
 micro de la barre de saisie enregistre aussi un message vocal. On peut
-« Partager » vers NKUL depuis les autres applications. Les appels vidéo
+« Partager » vers NKUL depuis les autres applications. Les groupes ont tout :
+photos, fichiers, messages vocaux et vidéo, membres, invitation, nouveau nom,
+départ. S'y ajoutent la sauvegarde chiffrée (.nkulsave, la même que sur PC,
+restaurable dès le premier lancement), la recherche dans les messages, le
+répondeur après un appel sans réponse, les archives, la corbeille et les
+catégories, « Ne pas déranger », la liste des transferts, le partage par
+lien façon BitTorrent, le Wi-Fi sans routeur (point d'accès local ouvert ou
+rejoint), le renouvellement des clés, le changement d'identité, le bouton
+panique, l'état de l'anonymat, la taille du texte, l'interface en anglais
+(catalogue assets/en.json, outils dans code/android/outils-traduction) et,
+si on l'active, la vérification des nouvelles versions. Les appels vidéo
 entre un téléphone et un PC passent en JPEG (chaque image autonome) ; NKUL
 sur PC redresse, depuis cette mise à jour, les vidéos filmées par un
 téléphone.

@@ -89,9 +89,9 @@ class PartageActivity : Activity() {
                 p.fichiers.size == 1 -> p.fichiers[0].name
                 else -> "ce texte"
             }
-            AlertDialog.Builder(this).setTitle("Envoyer $quoi à…")
+            AlertDialog.Builder(this).setTitle(tr("Envoyer $quoi à…"))
                 .setItems(gens.map { it.optString("nom") }.toTypedArray()) { _, n -> envoyer(p, gens[n].optString("peer_id"), gens[n].optString("nom")) }
-                .setNegativeButton("Annuler") { _, _ -> finish() }
+                .setNegativeButton(tr("Annuler")) { _, _ -> finish() }
                 .setOnCancelListener { finish() }
                 .show()
         }

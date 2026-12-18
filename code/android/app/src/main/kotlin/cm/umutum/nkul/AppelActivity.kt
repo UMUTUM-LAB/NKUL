@@ -39,6 +39,9 @@ class AppelActivity : EcranNkul() {
     private var entrant = false
     private var actifDepuis = 0L
     private var termine = false
+    /** Appel sortant réellement tenté, et non raccroché par nous : on propose alors le répondeur. */
+    private var appelTente = false
+    private var raccrocheParMoi = false
     private var muet = false
     /** Appel vidéo (proposé ou reçu) ; `cameraCoupee` : on n'envoie pas d'image. */
     private var video = false
@@ -154,6 +157,7 @@ class AppelActivity : EcranNkul() {
         if (!microAutorise(video)) return
         etat.text = if (video) "Appel vidéo de ${nom.text}…" else "Appel de ${nom.text}…"
         if (video) cameraLocale(true)
+        appelTente = true
         Noyau.async("appeler", pair, video) { r ->
             if (!r.ok()) { fin(r.erreur()); return@async }
             callId = r.optJSONObject("appel")?.optString("call_id") ?: ""
@@ -218,6 +222,7 @@ class AppelActivity : EcranNkul() {
     }
 
     private fun raccrocher() {
+        raccrocheParMoi = true
         Noyau.async("raccrocher", callId) { fin("Appel terminé") }
     }
 
@@ -314,7 +319,53 @@ class AppelActivity : EcranNkul() {
         relacherProximite()
         etat.text = message
         boutons.removeAllViews()
+        if (!entrant && appelTente && actifDepuis == 0L && !raccrocheParMoi && pair.isNotEmpty()) {
+            proposerRepondeur(message); return
+        }
         minuterie.postDelayed({ finish() }, 1600)
+    }
+
+    // ------------------------------------------------------------ répondeur
+
+    /** Personne n'a décroché : laisser un message vocal, comme sur PC. */
+    private fun proposerRepondeur(message: String) {
+        etat.text = message + "\n" + tr("Laisser un message vocal ?")
+        rond(R.drawable.ic_raccrocher, "Fermer", R.color.danger) { finish() }
+        rond(R.drawable.ic_micro, "Laisser un message vocal", R.color.tuile_vocal) { enregistrerRepondeur() }
+    }
+
+    private val minuterieRepondeur = object : Runnable {
+        override fun run() {
+            if (!EnregistreurVocal.enCours) return
+            etat.text = tr("Parlez : votre message pour") + " ${nom.text}\n● " + LecteurAudio.format(EnregistreurVocal.ecoule.toInt())
+            minuterie.postDelayed(this, 250)
+        }
+    }
+
+    private fun enregistrerRepondeur() {
+        boutons.removeAllViews()
+        // Le signal, puis l'enregistrement
+        runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 80)
+            .startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 350) }
+        minuterie.postDelayed({
+            if (isFinishing) return@postDelayed
+            if (!EnregistreurVocal.demarrer(this) { envoyerRepondeur() }) { etat.text = tr("Le micro est indisponible."); return@postDelayed }
+            minuterie.post(minuterieRepondeur)
+            rond(R.drawable.ic_supprimer, "Annuler", R.color.danger) { EnregistreurVocal.annuler(); finish() }
+            rond(R.drawable.ic_envoyer, "Envoyer le message", R.color.tuile_vocal) { envoyerRepondeur() }
+        }, 450)
+    }
+
+    private fun envoyerRepondeur() {
+        minuterie.removeCallbacks(minuterieRepondeur)
+        val r = EnregistreurVocal.terminer()
+        boutons.removeAllViews()
+        if (r == null) { etat.text = tr("Message trop court."); minuterie.postDelayed({ finish() }, 1500); return }
+        etat.text = tr("Envoi du message…")
+        Noyau.async("envoyer_media", pair, r.first.absolutePath, "repondeur", r.second, "") { x ->
+            bulle(if (x.ok()) tr("Message laissé à") + " ${nom.text}." else x.erreur())
+            finish()
+        }
     }
 
     private fun afficherBoutons() {
@@ -377,6 +428,7 @@ class AppelActivity : EcranNkul() {
     }
 
     private fun sonner() {
+        if (Noyau.silence) return          // Ne pas déranger : l'écran s'affiche sans sonner
         runCatching {
             val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -417,6 +469,7 @@ class AppelActivity : EcranNkul() {
         relacherProximite()
         affichage.arreter()
         MoteurVideo.arreter()
+        EnregistreurVocal.annuler()
         if (!termine && actifDepuis > 0L) { MoteurAudio.arreter(this); NkulService.modeAppel(this, false) }
         super.onDestroy()
     }

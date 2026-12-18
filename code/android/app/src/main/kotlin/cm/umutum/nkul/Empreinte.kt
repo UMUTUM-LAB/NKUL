@@ -98,9 +98,9 @@ object Empreinte {
                          rappel: (Cipher?, String?) -> Unit) {
         if (Build.VERSION.SDK_INT < 29) { rappel(null, "Android 10 ou plus est nécessaire."); return }
         val invite = BiometricPrompt.Builder(act)
-            .setTitle(titre)
+            .setTitle(tr(titre))
             .setSubtitle(sousTitre)
-            .setNegativeButton("Utiliser la phrase secrète", act.mainExecutor) { _, _ -> rappel(null, null) }
+            .setNegativeButton(tr("Utiliser la phrase secrète"), act.mainExecutor) { _, _ -> rappel(null, null) }
             .build()
         invite.authenticate(BiometricPrompt.CryptoObject(chiffreur), CancellationSignal(), act.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
