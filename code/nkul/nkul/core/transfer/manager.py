@@ -216,6 +216,31 @@ class TransferManager:
     def all(self) -> list[Transfer]:
         return sorted(self._transfers.values(), key=lambda t: t.started_at, reverse=True)
 
+    def supprimer(self, transfer_id: str) -> bool:
+        """
+        Retire un fichier de CE téléphone (le correspondant garde le sien) :
+        l'entrée du transfert, et la copie reçue si elle est dans le dossier des
+        fichiers de NKUL. Un fichier envoyé reste où l'utilisateur l'avait pris.
+        """
+        transfer = self._transfers.pop(transfer_id, None)
+        if transfer is None:
+            return False
+        if self.repo is not None:
+            try:
+                self.repo.delete(transfer_id)
+            except Exception:  # noqa: BLE001
+                pass
+        if transfer.direction == "in" and transfer.path is not None:
+            try:
+                racine = self.files_dir.resolve()
+                for chemin in (Path(transfer.path), Path(str(transfer.path) + ".part")):
+                    vrai = chemin.resolve()
+                    if vrai.is_relative_to(racine) and vrai.is_file():
+                        vrai.unlink()
+            except OSError:
+                pass
+        return True
+
     def active(self) -> list[Transfer]:
         return [t for t in self.all() if t.state in (OFFERT, ACCEPTE)]
 

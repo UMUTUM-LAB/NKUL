@@ -1157,6 +1157,27 @@ def supprimer_message(message_id: str) -> str:
 
 
 @_protege
+def supprimer_selection(ids_json: str) -> str:
+    """
+    Supprime de CE téléphone plusieurs éléments d'un fil : messages (id) et
+    fichiers (« fichier:<transfer_id> »). Le correspondant garde les siens.
+    """
+    ids = json.loads(ids_json) if isinstance(ids_json, str) else list(ids_json)
+    k = _noyau()
+
+    def faire():
+        n = 0
+        for i in ids:
+            i = str(i)
+            if i.startswith("fichier:"):
+                n += bool(k.transfers.supprimer(i[len("fichier:"):]))
+            elif i:
+                n += bool(k.messages.supprimer(i))
+        return n
+    return _ok(supprimes=_dans_boucle(faire), demandes=len(ids))
+
+
+@_protege
 def transferer(message_id: str, vers: str) -> str:
     """Envoie à un autre correspondant le texte d'un message."""
     k = _noyau()

@@ -285,6 +285,19 @@ def _eprouver_outils(pont, j, bk, beta, beta_id, base, totem) -> str:
     res = j(pont.chercher("baobab")).get("resultats") or []
     verifier("recherche", any("baobab" in x.get("texte", "") for x in res), len(res))
 
+    # Sélection : un message et un fichier supprimés d'un coup (de ce téléphone seulement)
+    fil_pair = j(pont.fil(beta_id)).get("fil") or []
+    msg = next((e for e in fil_pair if e.get("genre") == "message"), None)
+    fic = next((e for e in fil_pair if e.get("genre") == "fichier" and e.get("sens") == "in"), None) \
+        or next((e for e in fil_pair if e.get("genre") == "fichier"), None)
+    choix = [x for x in ([msg["id"]] if msg else []) + ([f"fichier:{fic['transfer_id']}"] if fic else [])]
+    r = j(pont.supprimer_selection(json.dumps(choix)))
+    reste = j(pont.fil(beta_id)).get("fil") or []
+    partis = not any(e.get("id") == (msg or {}).get("id") for e in reste if e.get("genre") == "message") and \
+        not any(e.get("transfer_id") == (fic or {}).get("transfer_id") for e in reste if e.get("genre") == "fichier")
+    verifier("selection", r.get("ok") and len(choix) == 2 and r.get("supprimes") == 2 and partis,
+             (r, len(choix), partis))
+
     # Catégories, archives, corbeille
     j(pont.ranger(beta_id, "Famille"))
     verifier("categorie", "Famille" in j(pont.categories()).get("categories", []))

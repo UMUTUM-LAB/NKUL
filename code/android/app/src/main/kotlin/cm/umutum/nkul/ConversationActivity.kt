@@ -45,6 +45,11 @@ class ConversationActivity : EcranNkul() {
     private lateinit var bandeau: LinearLayout
     private val adaptateur = Adaptateur()
     private var photoEnCours: File? = null
+    /**
+     * Sélection : appui long sur un message ou un fichier, puis toucher les
+     * autres. La barre du haut propose alors Supprimer, Copier, Transférer.
+     */
+    private val selection = LinkedHashSet<String>()
     private lateinit var barre: LinearLayout
     private lateinit var boutonEnvoyer: ImageButton
     /** Pendant l'enregistrement d'un message vocal, il remplace la barre de saisie. */
@@ -96,15 +101,8 @@ class ConversationActivity : EcranNkul() {
             transcriptMode = AbsListView.TRANSCRIPT_MODE_ALWAYS_SCROLL
             setPadding(dp(10), dp(6), dp(10), dp(6))
             clipToPadding = false
-            setOnItemLongClickListener { _, _, pos, _ ->
-                val e = messages[pos]
-                when (e.optString("genre", "message")) {
-                    "fichier" -> actionsFichier(e)
-                    "appel" -> {}
-                    else -> actionsMessage(e)
-                }
-                true
-            }
+            setOnItemLongClickListener { _, _, pos, _ -> basculer(messages[pos]); true }
+            setOnItemClickListener { _, _, pos, _ -> if (selection.isNotEmpty()) basculer(messages[pos]) }
         }
         racine.ajouter(liste, MATCH, 0, 1f)
 
@@ -195,14 +193,17 @@ class ConversationActivity : EcranNkul() {
                 if (!r.ok()) { bulle(r.erreur()); finish(); return@async }
                 val c = r.getJSONObject("contact")
                 fiche = c
-                title = c.optString("nom")
-                actionBar?.subtitle = etatLibelle(c) +
-                    (if (c.optInt("ephemere_s") > 0) "  ·  ⏱ ${dureeLibelle(c.optInt("ephemere_s"))}" else "")
+                if (selection.isEmpty()) {
+                    title = c.optString("nom")
+                    actionBar?.subtitle = etatLibelle(c) +
+                        (if (c.optInt("ephemere_s") > 0) "  ·  ⏱ ${dureeLibelle(c.optInt("ephemere_s"))}" else "")
+                }
                 majBandeau(c)
                 invalidateOptionsMenu()
             }
             Noyau.async("fil", pair, 80) { r ->
                 if (r.ok()) { messages = (r.optJSONArray("fil") ?: JSONArray()).objets(); adaptateur.notifyDataSetChanged() }
+                if (selection.isNotEmpty()) { selection.retainAll(messages.mapNotNull { cle(it) }.toSet()); if (selection.isEmpty()) majSelection() }
             }
         } else {
             Noyau.async("fil_groupe", groupe, 80) { r ->
@@ -210,7 +211,7 @@ class ConversationActivity : EcranNkul() {
                 else { bulle(r.erreur()); finish() }
             }
             Noyau.async("groupe", groupe) { r ->
-                r.optJSONObject("groupe")?.let { g ->
+                r.optJSONObject("groupe")?.takeIf { selection.isEmpty() }?.let { g ->
                     title = g.optString("nom")
                     actionBar?.subtitle = "${g.optJSONArray("membres")?.length() ?: 0} " + tr("membre(s)")
                 }
@@ -402,7 +403,74 @@ class ConversationActivity : EcranNkul() {
                 t.startsWith("group.") || t == "conversation.ephemere" || t == "messages.expires")) bientot()
     }
 
+    // ------------------------------------------------------------ sélection
+
+    private fun cle(e: JSONObject): String? = when (e.optString("genre", "message")) {
+        "fichier" -> "fichier:" + e.optString("transfer_id")
+        "message" -> e.optString("id").ifEmpty { null }
+        else -> null                       // appels et avis : pas sélectionnables
+    }
+
+    private fun basculer(e: JSONObject) {
+        val c = cle(e) ?: return
+        if (!selection.remove(c)) selection.add(c)
+        majSelection()
+    }
+
+    private fun majSelection() {
+        if (selection.isEmpty()) {
+            title = fiche?.optString("nom") ?: title
+            actionBar?.subtitle = null
+            rafraichir()
+        } else {
+            title = "${selection.size} " + tr("sélectionné(s)")
+            actionBar?.subtitle = null
+        }
+        invalidateOptionsMenu()
+        adaptateur.notifyDataSetChanged()
+    }
+
+    private fun elementsSelectionnes() = messages.filter { cle(it) in selection }
+
+    private fun supprimerSelection() {
+        val n = selection.size
+        confirmer(tr("Supprimer") + " $n " + tr("élément(s) ?"),
+            "Ils disparaissent de ce téléphone ; votre correspondant garde les siens. Les fichiers reçus sont effacés du téléphone.",
+            "Supprimer") {
+            Noyau.async("supprimer_selection", org.json.JSONArray(selection.toList()).toString()) { r ->
+                if (!r.ok()) { bulle(r.erreur()); return@async }
+                bulle("${r.optInt("supprimes")} " + tr("élément(s) supprimé(s)."))
+                selection.clear()
+                majSelection()
+            }
+        }
+    }
+
+    private fun copierSelection() {
+        val textes = elementsSelectionnes().filter { it.optString("genre", "message") == "message" }
+            .joinToString("\n") { (if (groupe.isNotEmpty()) it.optString("auteur") + " : " else "") + it.optString("texte") }
+        getSystemService(android.content.ClipboardManager::class.java)
+            ?.setPrimaryClip(android.content.ClipData.newPlainText("NKUL", textes))
+        bulle("Copié.")
+        selection.clear(); majSelection()
+    }
+
+    @Deprecated("API de l'Activity du cadre Android")
+    override fun onBackPressed() {
+        if (selection.isNotEmpty()) { selection.clear(); majSelection(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        if (selection.isNotEmpty()) {
+            menu.add(0, 20, 0, "Supprimer").setIcon(R.drawable.ic_supprimer).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            val choisis = elementsSelectionnes()
+            if (choisis.any { it.optString("genre", "message") == "message" }) menu.add(0, 21, 1, "Copier")
+            if (choisis.size == 1) menu.add(0, 22, 2, "Plus d'actions…")
+            menu.add(0, 23, 3, "Tout sélectionner")
+            menu.add(0, 24, 4, "Annuler la sélection")
+            return true
+        }
         if (pair.isNotEmpty()) {
             menu.add(0, 7, 0, "Appel vidéo").setIcon(R.drawable.ic_video).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             menu.add(0, 6, 0, "Appel vocal").setIcon(R.drawable.ic_appeler).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
@@ -418,6 +486,20 @@ class ConversationActivity : EcranNkul() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (selection.isNotEmpty()) {
+            when (item.itemId) {
+                20 -> supprimerSelection()
+                21 -> copierSelection()
+                22 -> elementsSelectionnes().firstOrNull()?.let { e ->
+                    selection.clear(); majSelection()
+                    if (e.optString("genre") == "fichier") actionsFichier(e) else actionsMessage(e)
+                }
+                23 -> { messages.mapNotNullTo(selection) { cle(it) }; majSelection() }
+                24, android.R.id.home -> { selection.clear(); majSelection() }
+                else -> return super.onOptionsItemSelected(item)
+            }
+            return true
+        }
         when (item.itemId) {
             1 -> startActivity(Intent(this, VerificationActivity::class.java).putExtra("peer_id", pair))
             2 -> choisirEphemere()
@@ -633,10 +715,21 @@ class ConversationActivity : EcranNkul() {
             }
             boite.ajouter(ctx.texte(meta, 11.5f, R.color.discret).apply { gravity = Gravity.END })
 
-            return LinearLayout(ctx).apply {
+            val rangee = LinearLayout(ctx).apply {
                 gravity = if (moi) Gravity.END else Gravity.START
                 setPadding(if (moi) dp(48) else 0, dp(3), if (moi) 0 else dp(48), dp(3))
                 addView(boite, LinearLayout.LayoutParams(WRAP, WRAP))
+            }
+            if (selection.isEmpty()) return rangee
+            // Mode sélection : un voile capte les touchers (photo, lecteur…) et marque les éléments choisis.
+            val choisi = cle(m) in selection
+            return android.widget.FrameLayout(ctx).apply {
+                addView(rangee)
+                addView(View(ctx).apply {
+                    if (choisi) setBackgroundColor(android.graphics.Color.argb(70, 30, 140, 130))
+                    setOnClickListener { basculer(m) }
+                    setOnLongClickListener { basculer(m); true }
+                }, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
             }
         }
 
