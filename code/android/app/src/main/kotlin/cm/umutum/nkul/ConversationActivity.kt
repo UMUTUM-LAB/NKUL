@@ -736,8 +736,14 @@ class ConversationActivity : EcranNkul() {
             }
         }
 
+        /**
+         * Appui long sur les seules vues qui captent déjà le toucher (vignette,
+         * bouton de lecture…). Les autres le laissent remonter jusqu'à la liste.
+         * En poser un sur une image « non cliquable » la rendait sourde au simple
+         * toucher : la vidéo ne s'ouvrait plus.
+         */
         private fun appuiLong(v: View, action: () -> Unit) {
-            v.setOnLongClickListener { action(); true }
+            if (v.isClickable) v.setOnLongClickListener { action(); true }
             if (v is ViewGroup) for (i in 0 until v.childCount) appuiLong(v.getChildAt(i), action)
         }
 
