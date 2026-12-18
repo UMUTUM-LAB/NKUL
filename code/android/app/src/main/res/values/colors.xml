@@ -20,6 +20,13 @@
     <color name="hors_ligne">#98A3AB</color>
     <color name="blanc">#FFFFFE</color>
     <color name="voile">#99000000</color>
+    <!-- Panneau « Joindre » : une couleur par geste -->
+    <color name="tuile_photo">#D2672A</color>
+    <color name="tuile_galerie">#7B4FB3</color>
+    <color name="tuile_document">#2F6FB3</color>
+    <color name="tuile_vocal">#1E8C6A</color>
+    <color name="tuile_video">#C23B4A</color>
+    <color name="enregistrement">#D32F2F</color>
     <color name="barre_texte">#DDEBEE</color>
     <color name="empreinte">#A9C6CB</color>
     <color name="bulle_moi">#D7E5E7</color>

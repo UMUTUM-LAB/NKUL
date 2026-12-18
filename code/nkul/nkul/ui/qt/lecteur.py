@@ -433,6 +433,12 @@ class LecteurVideo(QDialog):
                         continue
                     image = trame.reformat(width=cible_l, height=cible_h,
                                            format="bgr24").to_ndarray()
+                    # Vidéo de téléphone : filmée « couchée », redressée à
+                    # l'affichage selon la matrice d'orientation du fichier.
+                    quarts = round((getattr(trame, "rotation", 0) or 0) / 90) % 4
+                    if quarts:
+                        import numpy as np
+                        image = np.ascontiguousarray(np.rot90(image, quarts))
                     while actuel():
                         try:
                             self._file.put((generation, moment, image), timeout=0.1)

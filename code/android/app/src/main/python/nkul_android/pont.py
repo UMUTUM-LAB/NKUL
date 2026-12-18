@@ -209,8 +209,9 @@ def ouvrir(dossier: str, phrase: str, alias: str = "", port: int = 0) -> str:
             # libopus de l'application (NKUL_OPUS : autre nom, pour les épreuves sur PC)
             from nkul.core.media import codecs as _codecs
             _codecs.BIBLIOTHEQUE_OPUS = os.environ.get("NKUL_OPUS", "libopus.so")
-            from . import audio, bluetooth, lora
+            from . import audio, bluetooth, lora, video
             audio.brancher(noyau_pret)
+            video.brancher(noyau_pret)
             bluetooth.brancher(noyau_pret)
             lora.brancher(noyau_pret)
             for cle, valeur in (("calls.annulation_echo", False), ("calls.reduction_bruit", False),
@@ -830,13 +831,15 @@ def _fiche_appel(session) -> dict:
             "sortant": bool(session.sortant), "video": bool(getattr(session, "video", False)),
             "etat": getattr(etat, "value", str(etat)), "actif": bool(getattr(session, "actif", False)),
             "etape": getattr(session, "etape", ""),
-            "cree_a": getattr(session, "cree_a", None), "muet": bool(getattr(voix, "muet", False))}
+            "cree_a": getattr(session, "cree_a", None), "muet": bool(getattr(voix, "muet", False)),
+            "camera_coupee": bool(getattr(media.get("video") if isinstance(media, dict) else None,
+                                          "coupee", False))}
 
 
 @_protege
-def appeler(peer_id: str) -> str:
-    """Propose un appel vocal. Le micro s'ouvrira quand l'appel sera accepté."""
-    r = _executer(_noyau().place_call(peer_id, False), 30)
+def appeler(peer_id: str, video: bool = False) -> str:
+    """Propose un appel vocal ou vidéo. Micro et caméra s'ouvrent quand l'appel est accepté."""
+    r = _executer(_noyau().place_call(peer_id, bool(video)), 30)
     return _ok(appel=_resume(r))
 
 
@@ -909,6 +912,48 @@ def audio_son(n: int) -> bytes:
         return audio.SORTIE.tirer(int(n))
     except Exception:  # noqa: BLE001
         return b"\x00" * int(n)
+
+
+def video_camera(jpeg) -> str:
+    """
+    Image JPEG de la caméra (fil Kotlin, hors boucle). Renvoie la consigne
+    « images/s,octets,largeur » pour la suivante ; « 0,0,0 » = ne rien filmer.
+    """
+    from . import video
+    v = video.ACTIVE
+    if v is None:
+        return "0,0,0"
+    try:
+        return "%d,%d,%d" % v.image_camera(bytes(jpeg))
+    except Exception:  # noqa: BLE001
+        return "0,0,0"
+
+
+def video_consigne() -> str:
+    from . import video
+    v = video.ACTIVE
+    return "%d,%d,%d" % v.consigne() if v is not None else "0,0,0"
+
+
+def video_image(deja: int):
+    """Dernière image reçue (JPEG), ou None si rien de plus récent que `deja`."""
+    from . import video
+    v = video.ACTIVE
+    if v is None:
+        return None
+    rang, image = v.image_distante(int(deja))
+    return None if image is None else [rang, image]
+
+
+@_protege
+def appel_camera(coupee: bool) -> str:
+    """Couper ou rouvrir sa caméra pendant un appel vidéo (le correspondant voit l'image se figer)."""
+    from . import video
+    v = video.ACTIVE
+    if v is None:
+        return _err("Aucun appel vidéo en cours.")
+    v.coupee = bool(coupee)
+    return _ok(coupee=v.coupee)
 
 
 def audio_actif() -> bool:

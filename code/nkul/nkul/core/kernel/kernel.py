@@ -3367,7 +3367,14 @@ class Kernel(ReseauMixin):
         etat = {"audio": audio.demarrer()}
 
         video = None
-        if session.video:
+        fabrique_video = getattr(self, "_fabrique_video", None)
+        if session.video and fabrique_video is not None:
+            # Hôte qui filme lui-même (Android : la caméra et l'affichage sont
+            # du côté Kotlin) — même protocole, mêmes fragments, même débit.
+            video = fabrique_video(session, boucle, voix=audio)
+            session._on_video = lambda _s, paquet: video.recevoir(paquet)
+            etat["video"] = video.demarrer()
+        elif session.video:
             video = VideoPipeline(
                 session, boucle, source=getattr(self, "_source_camera", None),
                 reglages={"resolution_max": self.config.get("calls.resolution_max", "1080p"),

@@ -69,6 +69,10 @@ _DECODEURS = {"vp9": ("vp9", "libvpx-vp9"), "h264": ("h264",), "h265": ("hevc",)
 
 # ------------------------------------------------------------- inventaire
 
+# L'hôte encode et décode le JPEG lui-même (Android : caméra et affichage en
+# Kotlin) : la vidéo « jpeg » est alors annoncée sans OpenCV.
+JPEG_HOTE = False
+
 _verrou = threading.Lock()
 _inventaire: dict[str, bool] | None = None
 
@@ -111,7 +115,7 @@ def inventaire() -> dict[str, bool]:
     global _inventaire
     with _verrou:
         if _inventaire is None:
-            resultat = {"opus": False, "jpeg": cv2 is not None}
+            resultat = {"opus": False, "jpeg": cv2 is not None or JPEG_HOTE}
             if not HAS_AV and BIBLIOTHEQUE_OPUS:
                 resultat["opus"] = _eprouver_opus()      # libopus fournie par l'hôte
             if HAS_AV:

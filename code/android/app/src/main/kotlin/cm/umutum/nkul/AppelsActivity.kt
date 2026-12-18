@@ -31,7 +31,7 @@ class AppelsActivity : EcranNkul() {
             clipToPadding = false
             setOnItemClickListener { _, _, pos, _ ->
                 val a = appels[pos]
-                AppelActivity.appeler(this@AppelsActivity, a.optString("peer_id"), a.optString("nom"))
+                AppelActivity.appeler(this@AppelsActivity, a.optString("peer_id"), a.optString("nom"), a.optBoolean("video"))
             }
         }
         vide = colonne(10, 24).apply {

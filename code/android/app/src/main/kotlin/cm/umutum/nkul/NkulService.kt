@@ -102,28 +102,32 @@ class NkulService : Service() {
         val pair = ev.optJSONObject("peer")
         val callId = session.optString("call_id")
         val nom = pair?.optString("nom")?.ifBlank { null } ?: session.optString("nom", "Correspondant")
+        val video = session.optBoolean("video")
         val vers = { action: String? ->
             Intent(this, AppelActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra("call_id", callId).putExtra("peer_id", session.optString("peer_id"))
-                .putExtra("nom", nom).putExtra("entrant", true).apply { if (action != null) putExtra("action", action) }
+                .putExtra("nom", nom).putExtra("entrant", true).putExtra("video", video)
+                .apply { if (action != null) putExtra("action", action) }
         }
         if (Noyau.ecransVisibles > 0) { runCatching { startActivity(vers(null)) }; return }
         val ecran = PendingIntent.getActivity(this, 10, vers(null), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val oui = PendingIntent.getActivity(this, 11, vers("decrocher"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val non = PendingIntent.getActivity(this, 12, vers("refuser"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CANAL_APPELS)
+        val audio = PendingIntent.getActivity(this, 14, vers("decrocher_audio"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = Notification.Builder(this, CANAL_APPELS)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("Appel de $nom")
-            .setContentText("Appel vocal NKUL, chiffré de bout en bout")
+            .setContentTitle(if (video) "Appel vidéo de $nom" else "Appel de $nom")
+            .setContentText(if (video) "Appel vidéo NKUL, chiffré de bout en bout" else "Appel vocal NKUL, chiffré de bout en bout")
             .setCategory(Notification.CATEGORY_CALL)
             .setFullScreenIntent(ecran, true)
             .setContentIntent(ecran)
             .addAction(Notification.Action.Builder(null, "Refuser", non).build())
-            .addAction(Notification.Action.Builder(null, "Décrocher", oui).build())
+        if (video) b.addAction(Notification.Action.Builder(null, "Audio seul", audio).build())
+        b.addAction(Notification.Action.Builder(null, if (video) "Vidéo" else "Décrocher", oui).build())
             .setOngoing(true)
             .setTimeoutAfter(60_000)
-            .build()
+        val n = b.build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_APPEL, n) }
     }
 

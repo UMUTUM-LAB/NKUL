@@ -351,6 +351,9 @@ def vignette(chemin: Path, largeur: int = 320) -> bytes | None:
         with av.open(str(chemin)) as conteneur:
             for trame in conteneur.decode(video=0):
                 image = trame.to_ndarray(format="bgr24")
+                quarts = round((getattr(trame, "rotation", 0) or 0) / 90) % 4
+                if quarts:                       # vidéo de téléphone, filmée couchée
+                    image = np.ascontiguousarray(np.rot90(image, quarts))
                 hauteur = max(2, image.shape[0] * largeur // image.shape[1])
                 image = cv2.resize(image, (largeur, hauteur), interpolation=cv2.INTER_AREA)
                 ok, tampon = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 75])

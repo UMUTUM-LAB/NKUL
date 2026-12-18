@@ -45,6 +45,22 @@ class ConversationActivity : EcranNkul() {
     private lateinit var bandeau: LinearLayout
     private val adaptateur = Adaptateur()
     private var photoEnCours: File? = null
+    private lateinit var barre: LinearLayout
+    private lateinit var boutonEnvoyer: ImageButton
+    /** Pendant l'enregistrement d'un message vocal, il remplace la barre de saisie. */
+    private lateinit var panneauVocal: LinearLayout
+    private lateinit var tempsVocal: TextView
+    private lateinit var jaugeVocal: android.widget.ProgressBar
+    private lateinit var pointVocal: View
+    private val minuterieVocal = object : Runnable {
+        override fun run() {
+            if (!EnregistreurVocal.enCours) return
+            tempsVocal.text = LecteurAudio.format(EnregistreurVocal.ecoule.toInt())
+            jaugeVocal.progress = (EnregistreurVocal.niveau * 100).toInt()
+            pointVocal.alpha = if ((EnregistreurVocal.ecoule / 500) % 2 == 0L) 1f else 0.25f
+            horloge.postDelayed(this, 120)
+        }
+    }
     /** Vignettes de vidéo calculées sur le téléphone (quand l'envoyeur n'en a pas fourni). */
     private val imagesVideo = HashMap<String, Bitmap?>()
     // La ligne audio en cours de lecture, mise à jour deux fois par seconde
@@ -92,12 +108,12 @@ class ConversationActivity : EcranNkul() {
         }
         racine.ajouter(liste, MATCH, 0, 1f)
 
-        val barre = ligne(8).apply {
+        barre = ligne(8).apply {
             setPadding(dp(8), dp(6), dp(8), dp(8))
             setBackgroundColor(couleur(R.color.surface))
         }
         if (pair.isNotEmpty()) {
-            barre.addView(boutonIcone(R.drawable.ic_joindre, "Joindre un fichier", null, R.color.accent_texte) {
+            barre.addView(boutonIcone(R.drawable.ic_joindre, "Joindre : photo, fichier, message vocal ou vidéo", null, R.color.accent_texte) {
                 choisirPieceJointe()
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
@@ -111,8 +127,46 @@ class ConversationActivity : EcranNkul() {
         }, LinearLayout.LayoutParams(dp(42), dp(44)))
         barre.ajouter(saisie, 0, WRAP, 1f)
         Orthographe.surveiller(this, saisie)
-        barre.ajouter(boutonIcone(R.drawable.ic_envoyer, "Envoyer") { envoyer() }, dp(46), dp(46))
+        // Champ vide : le bouton enregistre un message vocal ; texte saisi : il l'envoie.
+        boutonEnvoyer = boutonIcone(if (pair.isNotEmpty()) R.drawable.ic_micro else R.drawable.ic_envoyer,
+            if (pair.isNotEmpty()) "Enregistrer un message vocal" else "Envoyer") {
+            if (pair.isNotEmpty() && saisie.text.isBlank()) commencerVocal() else envoyer()
+        }
+        barre.ajouter(boutonEnvoyer, dp(46), dp(46))
+        if (pair.isNotEmpty()) saisie.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(t: android.text.Editable?) {
+                val vide = t.isNullOrBlank()
+                boutonEnvoyer.setImageResource(if (vide) R.drawable.ic_micro else R.drawable.ic_envoyer)
+                boutonEnvoyer.contentDescription = if (vide) "Enregistrer un message vocal" else "Envoyer"
+                if (Build.VERSION.SDK_INT >= 26) boutonEnvoyer.tooltipText = boutonEnvoyer.contentDescription
+            }
+        })
         racine.ajouter(barre)
+
+        panneauVocal = ligne(10).apply {
+            setPadding(dp(8), dp(6), dp(8), dp(8))
+            setBackgroundColor(couleur(R.color.surface))
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+        }
+        panneauVocal.addView(boutonIcone(R.drawable.ic_supprimer, "Annuler le message vocal", null, R.color.danger) {
+            EnregistreurVocal.annuler(); finVocal()
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        pointVocal = View(this).apply { background = fond(R.color.enregistrement, 6) }
+        panneauVocal.addView(pointVocal, LinearLayout.LayoutParams(dp(12), dp(12)))
+        tempsVocal = texte("0:00", 16f, gras = true)
+        panneauVocal.ajouter(tempsVocal, WRAP)
+        jaugeVocal = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(couleur(R.color.tuile_vocal))
+        }
+        panneauVocal.ajouter(jaugeVocal, 0, WRAP, 1f)
+        panneauVocal.ajouter(boutonIcone(R.drawable.ic_envoyer, "Envoyer le message vocal", R.color.tuile_vocal) {
+            envoyerVocal()
+        }, dp(46), dp(46))
+        racine.ajouter(panneauVocal)
         setContentView(racine)
     }
 
@@ -123,12 +177,15 @@ class ConversationActivity : EcranNkul() {
     }
 
     override fun onPause() {
+        // Quitter l'écran en enregistrant : le message part, comme on l'attend d'un geste interrompu.
+        if (EnregistreurVocal.enCours) envoyerVocal()
         Noyau.conversationVisible = null
         horloge.removeCallbacks(tic)
         super.onPause()
     }
 
     override fun onDestroy() {
+        EnregistreurVocal.annuler()
         LecteurAudio.arreter()
         super.onDestroy()
     }
@@ -209,18 +266,52 @@ class ConversationActivity : EcranNkul() {
         }
     }
 
-    /** Joindre : prendre une photo, choisir dans la galerie, ou n'importe quel fichier. */
+    /** Joindre : panneau de tuiles (photo, galerie, document, message vocal, message vidéo). */
     private fun choisirPieceJointe() {
-        val choix = arrayOf("Prendre une photo", "Photo ou vidéo de la galerie", "Fichier")
-        AlertDialog.Builder(this).setTitle("Joindre").setItems(choix) { _, n ->
-            when (n) {
-                0 -> prendrePhoto()
-                1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+        panneauJoindre("Envoyer à ${title}", listOf(
+            Tuile(R.drawable.ic_camera, "Photo", R.color.tuile_photo) { prendrePhoto() },
+            Tuile(R.drawable.ic_galerie, "Galerie", R.color.tuile_galerie) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*")), CHOIX_FICHIER)
-                else -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            },
+            Tuile(R.drawable.ic_fichier, "Document", R.color.tuile_document) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*"), CHOIX_FICHIER)
-            }
-        }.show()
+            },
+            Tuile(R.drawable.ic_micro, "Message vocal", R.color.tuile_vocal) { commencerVocal() },
+            Tuile(R.drawable.ic_video, "Message vidéo", R.color.tuile_video) {
+                startActivity(Intent(this, MessageVideoActivity::class.java)
+                    .putExtra("peer_id", pair).putExtra("nom", title.toString()))
+            },
+        ))
+    }
+
+    private fun commencerVocal() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), DROIT_MICRO); return
+        }
+        LecteurAudio.arreter()
+        if (!EnregistreurVocal.demarrer(this) { envoyerVocal() }) { bulle("Le micro est indisponible."); return }
+        barre.visibility = View.GONE
+        panneauVocal.visibility = View.VISIBLE
+        horloge.post(minuterieVocal)
+    }
+
+    private fun finVocal() {
+        horloge.removeCallbacks(minuterieVocal)
+        panneauVocal.visibility = View.GONE
+        barre.visibility = View.VISIBLE
+    }
+
+    private fun envoyerVocal() {
+        val r = EnregistreurVocal.terminer()
+        finVocal()
+        if (r == null) { bulle("Message trop court : gardez l'enregistrement au moins une seconde."); return }
+        val (f, duree) = r
+        Noyau.async("envoyer_media", pair, f.absolutePath, "vocal", duree, "") { res ->
+            if (!res.ok()) bulle(res.erreur())
+            rafraichir()
+        }
     }
 
     private fun prendrePhoto() {
@@ -238,6 +329,10 @@ class ConversationActivity : EcranNkul() {
 
     override fun onRequestPermissionsResult(code: Int, droits: Array<out String>, resultats: IntArray) {
         super.onRequestPermissionsResult(code, droits, resultats)
+        if (code == DROIT_MICRO) {
+            if (resultats.firstOrNull() == PackageManager.PERMISSION_GRANTED) commencerVocal()
+            else bulle("Sans le micro, pas de message vocal.")
+        }
         if (code == DROIT_CAMERA) {
             if (resultats.firstOrNull() == PackageManager.PERMISSION_GRANTED) prendrePhoto()
             else bulle("Sans l'appareil photo, choisissez une photo dans la galerie.")
@@ -293,7 +388,8 @@ class ConversationActivity : EcranNkul() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         if (pair.isNotEmpty()) {
-            menu.add(0, 6, 0, "Appeler").setIcon(R.drawable.ic_appeler).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add(0, 7, 0, "Appel vidéo").setIcon(R.drawable.ic_video).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            menu.add(0, 6, 0, "Appel vocal").setIcon(R.drawable.ic_appeler).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             menu.add(0, 1, 0, "Vérifier l'identité")
             menu.add(0, 2, 1, "Messages éphémères")
             menu.add(0, 3, 2, "Renommer")
@@ -313,14 +409,14 @@ class ConversationActivity : EcranNkul() {
             }
             4 -> Noyau.async("bloquer", pair, fiche?.optBoolean("bloque") != true) { rafraichir() }
             5 -> inviter()
-            6 -> {
+            6, 7 -> {
                 val c = fiche
                 when {
                     c == null -> {}
                     c.optBoolean("bloque") -> bulle("Ce correspondant est bloqué.")
                     !c.optBoolean("authentifie") -> bulle("${c.optString("nom")} n'est pas encore authentifié : " +
                         "un appel révèle votre adresse réseau, NKUL attend la poignée de main.")
-                    else -> AppelActivity.appeler(this, pair, c.optString("nom"))
+                    else -> AppelActivity.appeler(this, pair, c.optString("nom"), item.itemId == 7)
                 }
             }
             else -> return super.onOptionsItemSelected(item)
@@ -663,6 +759,7 @@ class ConversationActivity : EcranNkul() {
         const val CHOIX_FICHIER = 41
         const val PHOTO = 42
         const val DROIT_CAMERA = 43
+        const val DROIT_MICRO = 44
         fun tailleLibelle(o: Long): String = when {
             o < 1024 -> "$o o"
             o < 1024 * 1024 -> "${o / 1024} Ko"

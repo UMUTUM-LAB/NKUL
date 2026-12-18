@@ -37,14 +37,17 @@ installer `NKUL-<version>.apk` (autoriser l'installation depuis cette source
 quand Android le demande). Messagerie complète — identité, ajout par code
 QR ou par l'image d'une carte, six mots de vérification, messages avec
 accusés (✓ remis, ✓✓ lu), éphémères, emojis, correcteur d'orthographe hors
-ligne, groupes, relais, console — plus les appels vocaux (Opus), le
-Bluetooth et la radio LoRa (Meshtastic). Les fichiers s'affichent dans la
+ligne, groupes, relais, console — plus les appels vocaux (Opus) et vidéo,
+le Bluetooth et la radio LoRa (Meshtastic). Les fichiers s'affichent dans la
 conversation : photos, vidéos et sons se lisent sur place (visionneuse et
-lecteurs intégrés), les autres s'ouvrent avec l'application adaptée. On
-joint une photo prise sur le moment, une photo ou vidéo de la galerie ou
-n'importe quel fichier, et l'on peut « Partager » vers NKUL depuis les
-autres applications. Les messages vocaux et vidéo, puis les appels vidéo,
-viendront ensuite.
+lecteurs intégrés), les autres s'ouvrent avec l'application adaptée. Le
+trombone ouvre le panneau « Joindre » : photo prise sur le moment, galerie,
+document, message vocal (Ogg/Opus, comme sur PC) ou message vidéo (MP4) ; le
+micro de la barre de saisie enregistre aussi un message vocal. On peut
+« Partager » vers NKUL depuis les autres applications. Les appels vidéo
+entre un téléphone et un PC passent en JPEG (chaque image autonome) ; NKUL
+sur PC redresse, depuis cette mise à jour, les vidéos filmées par un
+téléphone.
 
 C'est le même noyau Python que sous Windows et Linux, embarqué par Chaquopy,
 sous un écran Kotlin (`code/android/`). L'APK est fabriqué par

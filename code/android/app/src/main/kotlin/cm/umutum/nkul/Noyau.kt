@@ -95,6 +95,26 @@ object Noyau {
         runCatching { pont?.callAttr("audio_micro", trame) }
     }
 
+    /** Image JPEG de la caméra pendant un appel vidéo ; renvoie la consigne (images/s, octets, largeur). */
+    fun videoCamera(jpeg: ByteArray?): IntArray {
+        val texte = try {
+            if (jpeg == null) pont?.callAttr("video_consigne")?.toString()
+            else pont?.callAttr("video_camera", jpeg)?.toString()
+        } catch (e: Throwable) { null } ?: return intArrayOf(0, 0, 0)
+        return texte.split(',').mapNotNull { it.trim().toIntOrNull() }.let {
+            if (it.size == 3) it.toIntArray() else intArrayOf(0, 0, 0)
+        }
+    }
+
+    /** Dernière image reçue du correspondant, si elle est plus récente que `deja`. */
+    fun videoImage(deja: Int): Pair<Int, ByteArray>? = try {
+        val r = pont?.callAttr("video_image", deja)
+        if (r == null) null else {
+            val l = r.asList()
+            l[0].toInt() to l[1].toJava(ByteArray::class.java)
+        }
+    } catch (e: Throwable) { null }
+
     fun audioSon(n: Int): ByteArray = try {
         pont?.callAttr("audio_son", n)?.toJava(ByteArray::class.java) ?: silence
     } catch (e: Throwable) { silence }

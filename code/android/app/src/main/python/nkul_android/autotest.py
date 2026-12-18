@@ -132,6 +132,69 @@ def _eprouver_appel(pont, j, bk, beta, beta_f, beta_id) -> str:
             f"historique {historique[:1]})")
 
 
+def _eprouver_appel_video(pont, j, bk, beta_id) -> str:
+    """
+    Appel vidéo : Alpha (moteur Kotlin simulé par la passerelle) et Bêta
+    échangent des images JPEG dans les deux sens, au format « v2 » du PC.
+    """
+    import os
+    import threading
+    from . import video
+    bk._fabrique_video = lambda s, b, voix=None: video.VideoAndroid(s, b, voix=voix, globale=False)
+    image_a = b"\xff\xd8" + os.urandom(9000) + b"\xff\xd9"   # plusieurs fragments
+    image_b = b"\xff\xd8" + os.urandom(3000) + b"\xff\xd9"
+    r = j(pont.appeler(beta_id, True))
+    if not r.get("ok"):
+        return f"échec {r.get('erreur')}"
+    actif = None
+    for _ in range(40):
+        a = j(pont.appel_en_cours()).get("appel")
+        if a and a.get("actif") and video.ACTIVE is not None:
+            actif = a
+            break
+        time.sleep(0.25)
+    if actif is None or not actif.get("video"):
+        j(pont.raccrocher(""))
+        return f"échec (appel vidéo jamais actif : {actif})"
+
+    arret = threading.Event()
+    recues_beta = {"n": 0, "intactes": 0}
+
+    def camera_beta():
+        while not arret.is_set():
+            s = bk.active_call()
+            v = (getattr(s, "media", None) or {}).get("video") if s else None
+            if v is not None:
+                v.image_camera(image_b)
+                rang, img = v.image_distante(recues_beta["n"])
+                if img is not None:
+                    recues_beta["n"] = rang
+                    recues_beta["intactes"] += img == image_a
+            time.sleep(0.07)
+    threading.Thread(target=camera_beta, daemon=True).start()
+
+    rang, intactes, consignes = 0, 0, set()
+    for _ in range(45):
+        consignes.add(pont.video_camera(image_a))
+        reponse = pont.video_image(rang)
+        if reponse is not None:
+            rang = reponse[0]
+            intactes += bytes(reponse[1]) == image_b
+        time.sleep(0.07)
+    coupe = j(pont.appel_camera(True)).get("coupee")
+    en_pause = pont.video_camera(image_a) == "0,0,0"
+    arret.set()
+    j(pont.raccrocher(actif["call_id"]))
+    time.sleep(0.5)
+    v_alpha = video.ACTIVE
+    bk._fabrique_video = None
+    if intactes > 5 and recues_beta["intactes"] > 5 and coupe and en_pause and v_alpha is None:
+        return (f"ok (Alpha reçoit {intactes} images, Bêta {recues_beta['intactes']} · "
+                f"consigne {sorted(consignes)[-1]} · caméra coupée = pause)")
+    return (f"échec (Alpha {intactes}, Bêta {recues_beta['intactes']}, consignes {consignes}, "
+            f"coupée {coupe}/{en_pause}, libérée {v_alpha is None})")
+
+
 def _eprouver_fichiers(pont, j, bk, beta, beta_id, base) -> str:
     from pathlib import Path
     alpha_id = j(pont.moi()).get("peer_id")
@@ -302,6 +365,9 @@ def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
         # 14. Fichiers : Bêta envoie une photo à Alpha (réception côté Android),
         # Alpha envoie un message vocal à Bêta (manifeste fourni par le téléphone).
         _log("fichiers", _eprouver_fichiers(pont, j, bk, beta, beta_id, base), sortie)
+
+        # 15. Appel vidéo : images JPEG dans les deux sens, caméra coupée.
+        _log("appel_video", _eprouver_appel_video(pont, j, bk, beta_id), sortie)
     except Exception as e:  # noqa: BLE001
         import traceback
         _log("exception", f"{e.__class__.__name__}: {e} | {traceback.format_exc(limit=3)!r}", sortie)
