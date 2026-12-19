@@ -298,6 +298,21 @@ def _eprouver_outils(pont, j, bk, beta, beta_id, base, totem) -> str:
     verifier("selection", r.get("ok") and len(choix) == 2 and r.get("supprimes") == 2 and partis,
              (r, len(choix), partis))
 
+    # Authentifier (bouton du PC) puis fermer la session
+    fiche = next((c for c in j(pont.contacts()).get("contacts", []) if c["peer_id"] == beta_id), {})
+    verifier("lien_expose", fiche.get("lien") in ("connecté", "authentifié", "joignable"), fiche.get("lien"))
+    j(pont.fermer_session(beta_id))
+    lien_apres = next((c for c in j(pont.contacts()).get("contacts", []) if c["peer_id"] == beta_id), {}).get("lien")
+    r = j(pont.authentifier(beta_id))
+    authentifie = False
+    for _ in range(40):
+        c = next((c for c in j(pont.contacts()).get("contacts", []) if c["peer_id"] == beta_id), {})
+        if c.get("authentifie"):
+            authentifie = True
+            break
+        time.sleep(0.25)
+    verifier("authentifier", lien_apres == "joignable" and r.get("ok") and authentifie, (lien_apres, r, authentifie))
+
     # Catégories, archives, corbeille
     j(pont.ranger(beta_id, "Famille"))
     verifier("categorie", "Famille" in j(pont.categories()).get("categories", []))

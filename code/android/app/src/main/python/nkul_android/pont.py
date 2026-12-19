@@ -453,6 +453,8 @@ def _fiche(k, p, non_lus: dict) -> dict:
         "en_ligne": bool(p.is_alive()), "non_lus": int(non_lus.get(p.peer_id, 0)),
         "ephemere_s": int(getattr(p, "ephemere_s", 0) or 0), "categorie": getattr(p, "categorie", "") or "",
         "empreinte": p.fingerprint, "dernier": dernier, "vu": int(getattr(p, "last_seen", 0) or 0),
+        # connecté · authentifié · joignable (à authentifier) · sans adresse · bloqué — comme sur PC
+        "lien": k.link_state(p), "adresse": p.endpoint or "",
     }
 
 
@@ -563,6 +565,44 @@ def _maj_pair(peer_id: str, **attributs) -> str:
         k.bus.emit("peer.etat", peer_id=p.peer_id, etat=p.state())
         return True
     return _ok() if _dans_boucle(faire) else _err("Correspondant inconnu.")
+
+
+@_protege
+def authentifier(peer_id: str) -> str:
+    """
+    Le bouton « Authentifier » du PC : échange de preuves de possession de clé
+    avec ce correspondant. Exigé avant un appel (qui révèle l'adresse réseau).
+    Le résultat arrive par l'événement peer.authenticated.
+    """
+    k = _noyau()
+    p = _dans_boucle(k.registry.get, peer_id)
+    if p is None:
+        return _err("Correspondant inconnu.")
+    if p.blocked:
+        return _err("Ce correspondant est bloqué.")
+    if not p.endpoint:
+        return _err("Adresse inconnue : cherchez-le sur le réseau (À proximité) ou chargez sa carte.")
+    r = _executer(k.connect(peer_id), 20)
+    return _ok(adresse=str(r.get("endpoint", "")), nom=str(r.get("peer", "")))
+
+
+@_protege
+def fermer_session(peer_id: str) -> str:
+    """Ferme la session avec un correspondant sans l'oublier (l'authentification tombe avec elle)."""
+    k = _noyau()
+    p = _dans_boucle(k.registry.get, peer_id)
+    if p is None:
+        return _err("Correspondant inconnu.")
+    if p.endpoint and k.transport is not None:
+        _executer(k.transport.disconnect(p.endpoint), 10)
+
+    def faire():
+        p.authenticated = False
+        k.sessions.drop(peer_id)
+        k._persist_peer(p)
+        k.bus.emit("peer.etat", peer_id=p.peer_id, etat=p.state())
+    _dans_boucle(faire)
+    return _ok()
 
 
 @_protege

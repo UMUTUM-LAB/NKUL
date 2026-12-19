@@ -220,13 +220,40 @@ class ConversationActivity : EcranNkul() {
     }
 
     /** Tant que les six mots n'ont pas été comparés, on le dit — sans bloquer l'échange. */
+    private var authEnCours = false
+
+    /** Le bouton « Authentifier » du PC : preuve de possession de clé, exigée avant un appel. */
+    private fun authentifier() {
+        if (authEnCours) return
+        authEnCours = true
+        bulle("Authentification…")
+        majBandeau(fiche ?: return)
+        Noyau.async("authentifier", pair) { r ->
+            if (!r.ok()) { authEnCours = false; bulle(r.erreur()); fiche?.let { majBandeau(it) }; return@async }
+            bulle(tr("Authentification engagée avec") + " ${r.optString("nom")} (${r.optString("adresse")}).")
+            // Le résultat arrive par l'événement peer.authenticated ; sans réponse, on rend la main.
+            bandeau.postDelayed({ authEnCours = false; rafraichir() }, 10_000)
+        }
+    }
+
     private fun majBandeau(c: JSONObject) {
         bandeau.removeAllViews()
+        val lien = c.optString("lien")
         when {
             c.optBoolean("bloque") -> {
                 bandeau.background = fond(R.color.danger_doux, 0)
                 bandeau.ajouter(texte("Ce correspondant est bloqué : ses messages sont refusés.", 14f, R.color.danger))
                 bandeau.ajouter(bouton("Débloquer", principal = false) { Noyau.async("bloquer", pair, false) { rafraichir() } })
+            }
+            lien == "joignable" || lien == "sans adresse" -> {
+                bandeau.background = fond(R.color.surface_alt, 0)
+                bandeau.ajouter(texte(if (lien == "joignable")
+                    "Pas encore authentifié dans cette session : les appels l'exigent, car ils révèlent votre adresse réseau."
+                else "Adresse inconnue : cherchez-le dans « À proximité » ou chargez sa carte, puis authentifiez-le.",
+                    13.5f, R.color.attente))
+                if (lien == "joignable") bandeau.ajouter(bouton(if (authEnCours) "Authentification…" else "Authentifier") {
+                    authentifier()
+                }.apply { isEnabled = !authEnCours })
             }
             !c.optBoolean("approuve") -> {
                 bandeau.background = fond(R.color.surface_alt, 0)
@@ -399,6 +426,10 @@ class ConversationActivity : EcranNkul() {
     override fun evenement(ev: JSONObject) {
         val t = ev.optString("type")
         val concerne = ev.optString("peer_id").let { it.isEmpty() || it == pair } || groupe.isNotEmpty()
+        if (t == "peer.authenticated" && ev.optString("peer_id").let { it.isEmpty() || it == pair } && authEnCours) {
+            authEnCours = false
+            bulle(tr("Authentifié :") + " " + (fiche?.optString("nom") ?: "") + ". " + tr("Vous pouvez l'appeler."))
+        }
         if (concerne && (t.startsWith("message.") || t.startsWith("transfer.") || t.startsWith("peer.") ||
                 t.startsWith("group.") || t == "conversation.ephemere" || t == "messages.expires")) bientot()
     }
@@ -474,6 +505,9 @@ class ConversationActivity : EcranNkul() {
         if (pair.isNotEmpty()) {
             menu.add(0, 7, 0, "Appel vidéo").setIcon(R.drawable.ic_video).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             menu.add(0, 6, 0, "Appel vocal").setIcon(R.drawable.ic_appeler).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            val lien = fiche?.optString("lien") ?: ""
+            if (lien == "joignable") menu.add(0, 9, 0, "Authentifier")
+            if (lien == "connecté" || lien == "authentifié") menu.add(0, 10, 4, "Fermer la session")
             menu.add(0, 1, 0, "Vérifier l'identité")
             menu.add(0, 2, 1, "Messages éphémères")
             menu.add(0, 3, 2, "Renommer")
@@ -509,13 +543,19 @@ class ConversationActivity : EcranNkul() {
             4 -> Noyau.async("bloquer", pair, fiche?.optBoolean("bloque") != true) { rafraichir() }
             5 -> inviter()
             8 -> startActivity(Intent(this, GroupeActivity::class.java).putExtra("group_id", groupe))
+            9 -> authentifier()
+            10 -> confirmer("Fermer la session ?", "Le correspondant reste dans votre liste. Il faudra l'authentifier " +
+                "de nouveau avant un appel.", "Fermer") {
+                Noyau.async("fermer_session", pair) { r -> bulle(if (r.ok()) "Session fermée." else r.erreur()); rafraichir() }
+            }
             6, 7 -> {
                 val c = fiche
                 when {
                     c == null -> {}
                     c.optBoolean("bloque") -> bulle("Ce correspondant est bloqué.")
-                    !c.optBoolean("authentifie") -> bulle("${c.optString("nom")} n'est pas encore authentifié : " +
-                        "un appel révèle votre adresse réseau, NKUL attend la poignée de main.")
+                    !c.optBoolean("authentifie") -> confirmer(tr("Authentifier") + " ${c.optString("nom")} ?",
+                        "Un appel révèle votre adresse réseau : il exige d'abord une authentification (échange de " +
+                        "preuves de possession de clé). Rappelez une fois « authentifié » affiché.", "Authentifier") { authentifier() }
                     else -> AppelActivity.appeler(this, pair, c.optString("nom"), item.itemId == 7)
                 }
             }

@@ -199,9 +199,18 @@ class DiscussionsActivity : EcranNkul() {
         if (e.has("source")) return
         val pid = e.optString("peer_id")
         val bloque = e.optBoolean("bloque")
+        val lien = e.optString("lien")
         val choix = listOf("Vérifier l'identité", "Renommer", "Ranger dans une catégorie…", "Archiver",
-            if (bloque) "Débloquer" else "Bloquer", "Supprimer")
-        AlertDialog.Builder(this).setTitle(tr(e.optString("nom"))).setItems(choix.map { tr(it) }.toTypedArray()) { _, n ->
+            if (bloque) "Débloquer" else "Bloquer", "Supprimer") +
+            (if (lien == "joignable") listOf("Authentifier") else emptyList()) +
+            (if (lien == "connecté" || lien == "authentifié") listOf("Fermer la session") else emptyList())
+        AlertDialog.Builder(this).setTitle(e.optString("nom")).setItems(choix.map { tr(it) }.toTypedArray()) { _, n ->
+            when (choix[n]) {
+                "Authentifier" -> { Noyau.async("authentifier", pid) { r ->
+                    bulle(if (r.ok()) tr("Authentification engagée avec") + " ${e.optString("nom")} (${r.optString("adresse")})." else r.erreur())
+                }; return@setItems }
+                "Fermer la session" -> { Noyau.async("fermer_session", pid) { rafraichir() }; return@setItems }
+            }
             when (n) {
                 0 -> startActivity(Intent(this, VerificationActivity::class.java).putExtra("peer_id", pid))
                 1 -> demanderTexte("Renommer", "Nom", e.optString("nom")) { nom ->

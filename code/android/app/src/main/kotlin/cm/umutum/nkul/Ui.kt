@@ -265,6 +265,14 @@ fun etatLibelle(c: JSONObject): String = tr(etatLibelleFr(c))
 
 private fun etatLibelleFr(c: JSONObject): String = when {
     c.optBoolean("bloque") -> "Bloqué"
+    // Deux choses distinctes, comme sur PC : l'identité vérifiée (six mots, une fois pour toutes)
+    // et l'authentification de la session (bouton « Authentifier », exigée pour appeler).
+    c.has("lien") -> (if (c.optBoolean("approuve")) "Vérifié" else "Non vérifié") + " · " + when (c.optString("lien")) {
+        "connecté" -> "authentifié, en ligne"
+        "authentifié" -> "authentifié"
+        "joignable" -> "à authentifier"
+        else -> "adresse inconnue"
+    }
     c.optBoolean("approuve") -> if (c.optBoolean("en_ligne")) "Vérifié · en ligne" else "Vérifié · hors ligne"
     c.optBoolean("authentifie") -> if (c.optBoolean("en_ligne")) "En ligne · identité non vérifiée" else "Hors ligne · identité non vérifiée"
     c.optBoolean("en_ligne") -> "Découvert · authentification en cours"
