@@ -15,7 +15,7 @@ val versionNoyau: String = Regex("__version__\\s*=\\s*\"([^\"]+)\"")
     .find(File(noyauSource, "__init__.py").readText())?.groupValues?.get(1) ?: "0.0.0"
 // Révision de l'application Android pour une même version du noyau : à
 // augmenter à chaque APK publié, pour qu'Android accepte la mise à jour.
-val revisionAndroid = 23
+val revisionAndroid = 24
 val versionCodeCalcule: Int = versionNoyau.split(".").map { it.toIntOrNull() ?: 0 }
     .let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
     .let { it * 100 + revisionAndroid }
@@ -130,6 +130,9 @@ dependencies {
     // Lecture du code QR des cartes d'identité (caméra) et dessin de la nôtre
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.3")
+    // zxing-android-embedded appelle androidx.core (ContextCompat) pour la permission caméra
+    // sans le déclarer : sans lui, l'écran de scan plantait à l'ouverture.
+    implementation("androidx.core:core:1.13.1")
 
     // Parcours des écrans sur la JVM (Robolectric), sans téléphone ni émulateur
     testImplementation("junit:junit:4.13.2")
