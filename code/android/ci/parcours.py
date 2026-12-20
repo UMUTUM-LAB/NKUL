@@ -121,9 +121,9 @@ def main():
             noter("creation", f"échec (champ {rang + 1} introuvable)")
             return
         toucher(champs[rang])
+        time.sleep(0.5)
         saisir(valeur)
-        adb("shell", "input", "keyevent", "111")  # ferme le clavier avant le champ suivant
-        time.sleep(0.8)
+        time.sleep(0.5)
     adb("shell", "input", "keyevent", "111")      # ferme le clavier
     time.sleep(1)
     b = chercher(texte="Créer mon identité", delai=5)
