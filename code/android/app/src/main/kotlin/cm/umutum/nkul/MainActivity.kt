@@ -285,6 +285,11 @@ class MainActivity : Activity() {
     private fun lancerEpreuve() {
         val sortie = texte("Épreuve automatique du noyau NKUL…\n", 13f, mono = true)
         setContentView(defilant(colonne(marge = 16).ajouter(sortie)))
+        // Une seule épreuve par processus : l'écran recréé (rotation sur
+        // l'émulateur) en lançait une seconde, en parallèle, sur le même nœud
+        // Alpha — d'où des mots de vérification « différents » (essai du 20/12).
+        if (epreuveLancee) return
+        epreuveLancee = true
         Noyau.fond {
             val dossier = File(cacheDir, "autotest").absolutePath
             val r = try {
@@ -298,5 +303,8 @@ class MainActivity : Activity() {
         }
     }
 
-    companion object { const val CHOIX_SAUVEGARDE = 31 }
+    companion object {
+        const val CHOIX_SAUVEGARDE = 31
+        @Volatile private var epreuveLancee = false
+    }
 }
