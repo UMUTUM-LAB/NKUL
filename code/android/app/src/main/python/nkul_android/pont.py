@@ -116,7 +116,7 @@ def _resume(valeur):
 
 EVENEMENTS_SUIVIS = (
     "message.received", "message.delivered", "message.lu", "messages.expires",
-    "group.message", "group.invited", "group.invite_delivered",
+    "group.message", "group.invited", "group.invite_delivered", "group.joined", "media.lu",
     "peer.discovered", "peer.authenticated", "peer.auth_failed", "peer.etat", "peer.efface",
     "conversation.ephemere", "transfer.offered", "transfer.accepted", "transfer.progress",
     "transfer.finished", "transfer.rejected", "relais.etat", "config.modifiee",
@@ -485,6 +485,57 @@ def contact(peer_id: str) -> str:
     return _ok(contact=f) if f else _err("Correspondant inconnu.")
 
 
+def _joindre(k, peer_id: str, delai: float = 12.0) -> dict:
+    """
+    Tente la connexion tout de suite, avec un délai court, et dit POURQUOI elle
+    échoue — au lieu d'attendre longtemps en silence (rapport du 20/12 : réseau
+    d'entreprise, « cela a duré une éternité sans succès, même avec la carte »).
+    """
+    import socket
+    p = _dans_boucle(k.registry.get, peer_id)
+    adresse = (p.endpoint if p else "") or ""
+    if not adresse:
+        return {"joignable": False, "adresse": "",
+                "raison": "Sa carte ne porte pas d'adresse : NKUL le cherchera sur le réseau local et dans l'annuaire."}
+    hote, _, port = adresse.rpartition(":")
+    hote = hote.strip("[]")
+    if "://" in adresse or hote.endswith(".onion") or not port.isdigit():
+        try:                                       # relais ou service caché : pas de sonde directe
+            _executer(k.connect(peer_id), delai * 2)
+            return {"joignable": True, "adresse": adresse, "raison": ""}
+        except Exception as e:  # noqa: BLE001
+            return {"joignable": False, "adresse": adresse, "raison": str(e)}
+    # Sonde TCP rapide : distingue « refusé » (nœud éteint ou pare-feu qui rejette)
+    # de « silence » (réseau qui isole les appareils, ou pare-feu qui ignore).
+    try:
+        with socket.create_connection((hote, int(port)), timeout=4):
+            pass
+    except ConnectionRefusedError:
+        return {"joignable": False, "adresse": adresse,
+                "raison": f"{adresse} refuse la connexion : NKUL n'y tourne pas, ou son pare-feu la rejette."}
+    except (socket.timeout, TimeoutError):
+        moi = sorted(a for a in _adresses_locales_sures() if not a.startswith("127."))
+        return {"joignable": False, "adresse": adresse,
+                "raison": f"{adresse} ne répond pas (aucune réponse en 4 s). Sur un réseau d'entreprise, "
+                          "le Wi-Fi isole souvent les appareils entre eux, ou un pare-feu filtre les connexions"
+                          + (f" — votre adresse ici : {', '.join(moi)}" if moi else "") + "."}
+    except OSError as e:
+        return {"joignable": False, "adresse": adresse, "raison": f"{adresse} injoignable d'ici : {e.strerror or e}."}
+    try:
+        _executer(k.connect(peer_id), delai)
+    except Exception as e:  # noqa: BLE001
+        return {"joignable": False, "adresse": adresse, "raison": str(e)}
+    return {"joignable": True, "adresse": adresse, "raison": ""}
+
+
+def _adresses_locales_sures() -> set:
+    try:
+        from nkul.core.network.discovery import adresses_locales, masques_locaux
+        return set(adresses_locales()) | set(masques_locaux())
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 @_protege
 def ajouter(nom: str, identifiant: str, adresse: str = "") -> str:
     k = _noyau()
@@ -501,11 +552,8 @@ def ajouter(nom: str, identifiant: str, adresse: str = "") -> str:
         k._persist_peer(p)
         return p.peer_id
     pid = _dans_boucle(faire)
-    try:
-        _executer(k.connect(pid), 15)
-    except Exception:  # noqa: BLE001 — injoignable pour l'instant : il sera essayé plus tard
-        pass
-    return _ok(peer_id=pid)
+    # Injoignable pour l'instant : enregistré quand même, il sera réessayé.
+    return _ok(peer_id=pid, **_joindre(k, pid))
 
 
 @_protege
@@ -528,10 +576,7 @@ def importer_carte(texte: str, nom: str = "") -> str:
     r = _dans_boucle(faire)
     if not r.get("ok"):
         return _err(r.get("erreur", "Carte illisible."))
-    try:
-        _executer(k.connect(r["peer_id"]), 15)
-    except Exception:  # noqa: BLE001
-        pass
+    r.update(_joindre(k, r["peer_id"]))
     return _json(r)
 
 
@@ -582,8 +627,10 @@ def authentifier(peer_id: str) -> str:
         return _err("Ce correspondant est bloqué.")
     if not p.endpoint:
         return _err("Adresse inconnue : cherchez-le sur le réseau (À proximité) ou chargez sa carte.")
-    r = _executer(k.connect(peer_id), 20)
-    return _ok(adresse=str(r.get("endpoint", "")), nom=str(r.get("peer", "")))
+    d = _joindre(k, peer_id)
+    if not d["joignable"]:
+        return _err(d["raison"])
+    return _ok(adresse=d["adresse"], nom=p.label)
 
 
 @_protege
@@ -774,15 +821,58 @@ def creer_groupe(nom: str, totem: str) -> str:
 
 
 @_protege
-def inviter(group_id: str, peer_ids: list) -> str:
+def inviter(group_id: str, peer_ids) -> str:
+    """
+    Invite des correspondants (liste, ou texte JSON depuis Kotlin) : l'invitation
+    part tout de suite, ou attend dans la file hors ligne (7 jours) qu'ils
+    reviennent. Chacun la valide ensuite avec le totem.
+    """
     k = _noyau()
-    r = _executer(k.inviter_au_groupe(group_id, list(peer_ids)))
-    return _ok(resultat=_resume(r))
+    if isinstance(peer_ids, str):
+        peer_ids = json.loads(peer_ids)
+    ids = [str(x) for x in peer_ids]
+    if not ids:
+        return _err("Aucun correspondant choisi.")
+    r = _executer(k.inviter_au_groupe(group_id, ids), 30)
+    return _ok(remises=list(r.get("remises", [])), en_attente=list(r.get("en_attente", [])))
 
 
 @_protege
 def rejoindre(groupe: str, totem: str) -> str:
-    return commande(f"/group join {shlex.quote(groupe)} {shlex.quote(totem)}")
+    """Rejoindre un groupe (invitation reçue) avec le totem transmis de vive voix."""
+    k = _noyau()
+
+    def faire():
+        from nkul.core.protocol.groups import GroupError
+        try:
+            g = k.groups.join_group(groupe.strip(), totem)
+        except GroupError:
+            return None
+        k.groups_repo.save(g)
+        k.bus.emit("group.joined", group=g)
+        return {"group_id": g.group_id, "nom": g.name}
+    r = _dans_boucle(faire)
+    if r is None:
+        return _err("Adhésion refusée : pas d'invitation pour ce groupe sur ce téléphone, ou totem incorrect. "
+                    "Le totem se transmet de vive voix ; l'invitation, depuis l'écran du groupe chez un membre.")
+    return _ok(**r)
+
+
+@_protege
+def invitations() -> str:
+    """Invitations de groupe reçues, en attente du totem."""
+    k = _noyau()
+
+    def lire():
+        sortie = []
+        for gid, corps in list(k.groups._pending_invites.items()):
+            fondateur = corps.get("founder", "")
+            p = k.registry.get(fondateur) if fondateur else None
+            sortie.append({"group_id": gid, "nom": corps.get("name", ""),
+                           "fondateur": p.label if p else (fondateur[:12] + "…" if fondateur else ""),
+                           "membres": len(corps.get("members", []) or [])})
+        return sortie
+    return _ok(invitations=_dans_boucle(lire))
 
 
 # ------------------------------------------------------------------ réglages et état
@@ -1275,7 +1365,7 @@ def fil(peer_id: str, limite: int = 80) -> str:
 
 @_protege
 def media_ecoute(transfer_id: str) -> str:
-    """Un message vocal ou vidéo reçu vient d'être écouté : l'expéditeur voit ✓✓."""
+    """Un fichier reçu vient d'être ouvert (vocal, vidéo, photo, document) : l'expéditeur voit ✓✓."""
     return _ok(note=_executer(_noyau().marquer_media_lu(transfer_id), 15))
 
 
@@ -1416,9 +1506,7 @@ def renommer_groupe(group_id: str, nom: str) -> str:
 
 @_protege
 def inviter_groupe(group_id: str, peer_id: str) -> str:
-    k = _noyau()
-    g = _dans_boucle(_groupe, k, group_id)
-    return commande(f"/group invite {shlex.quote(g.name)} {peer_id}")
+    return inviter(group_id, [peer_id])
 
 
 def _transferts_du_groupe(k, gid):

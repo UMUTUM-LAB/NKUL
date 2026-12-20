@@ -73,6 +73,64 @@ def adresses_locales() -> set[str]:
     return _ADRESSES_LOCALES
 
 
+def _diffusion(adresse: str, prefixe: int) -> str:
+    """Adresse de diffusion du réseau adresse/prefixe."""
+    import ipaddress
+    return str(ipaddress.IPv4Network(f"{adresse}/{prefixe}", strict=False).broadcast_address)
+
+
+_MASQUES: dict[str, int] | None = None
+_MASQUES_DEPUIS = 0.0
+
+
+def masques_locaux() -> dict[str, int]:
+    """
+    Longueur de préfixe de chaque adresse IPv4 locale, lue par getifaddrs
+    (Linux, Android, macOS). Vide si le système ne l'offre pas (Windows).
+    """
+    global _MASQUES, _MASQUES_DEPUIS
+    if _MASQUES is not None and time.monotonic() - _MASQUES_DEPUIS < 60:
+        return _MASQUES
+    _MASQUES_DEPUIS = time.monotonic()
+    resultat: dict[str, int] = {}
+    try:
+        import ctypes
+        import socket
+        import sys
+
+        class _Sockaddr(ctypes.Structure):
+            _fields_ = ([("sa_len", ctypes.c_uint8), ("sa_family", ctypes.c_uint8)]
+                        if sys.platform == "darwin" else [("sa_family", ctypes.c_uint16)]) + \
+                       [("sa_data", ctypes.c_uint8 * 14)]
+
+        class _Ifaddrs(ctypes.Structure):
+            pass
+        _Ifaddrs._fields_ = [("ifa_next", ctypes.POINTER(_Ifaddrs)), ("ifa_name", ctypes.c_char_p),
+                             ("ifa_flags", ctypes.c_uint), ("ifa_addr", ctypes.POINTER(_Sockaddr)),
+                             ("ifa_netmask", ctypes.POINTER(_Sockaddr))]
+        if sys.platform.startswith("win"):
+            raise OSError("getifaddrs indisponible")
+        libc = ctypes.CDLL(None)
+        tete = ctypes.POINTER(_Ifaddrs)()
+        if libc.getifaddrs(ctypes.byref(tete)) != 0:
+            raise OSError("getifaddrs")
+        try:
+            courant = tete
+            while courant:
+                i = courant.contents
+                if i.ifa_addr and i.ifa_netmask and i.ifa_addr.contents.sa_family == socket.AF_INET:
+                    ip = socket.inet_ntoa(bytes(i.ifa_addr.contents.sa_data[2:6]))
+                    masque = int.from_bytes(bytes(i.ifa_netmask.contents.sa_data[2:6]), "big")
+                    resultat[ip] = bin(masque).count("1")
+                courant = i.ifa_next
+        finally:
+            libc.freeifaddrs(tete)
+    except Exception:  # noqa: BLE001 — pas de masque : on se rabat sur les tailles courantes
+        resultat = {}
+    _MASQUES = resultat
+    return resultat
+
+
 _ADRESSES_LOCALES: set[str] | None = None
 _ADRESSES_DEPUIS = 0.0
 
@@ -335,10 +393,19 @@ class PeerDiscovery:
         « ne voyaient » personne, ou très tard. Rapport du 13/11.
         """
         cibles = ["255.255.255.255"]
-        for adresse in adresses_locales():
+        masques = masques_locaux()
+        for adresse in sorted(adresses_locales() | set(masques)):
             if adresse.startswith(("127.", "169.254.")) or adresse.count(".") != 3:
                 continue
             cibles.append(adresse.rsplit(".", 1)[0] + ".255")
+            # Réseau d'entreprise (rapport du 20/12) : un sous-réseau plus grand
+            # qu'un /24 (/22, /20, /16…) n'entend pas la diffusion « .255 » du
+            # /24 voisin. Avec le vrai masque, on vise la bonne adresse ; sans
+            # lui (Windows), on vise aussi les tailles courantes.
+            prefixes = [masques[adresse]] if adresse in masques else [23, 22, 21, 20, 16]
+            for prefixe in prefixes:
+                if 8 <= prefixe < 24:
+                    cibles.append(_diffusion(adresse, prefixe))
         return list(dict.fromkeys(cibles))
 
     def broadcast_once(self) -> bool:

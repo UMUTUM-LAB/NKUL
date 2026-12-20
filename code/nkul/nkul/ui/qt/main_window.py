@@ -766,7 +766,30 @@ class MainWindow(QMainWindow):
             lambda: asyncio.ensure_future(self.hang_up()))
         layout.addWidget(self.call_panel)
 
+        # Barre de sélection (20/12) : supprimer plusieurs messages ou fichiers
+        # de CET ordinateur, comme sur Android.
+        self.barre_selection = QFrame()
+        self.barre_selection.setStyleSheet(f"QFrame {{ background: {C['surface']}; border-bottom: 1px solid {C['line']}; }}")
+        rangee_sel = QHBoxLayout(self.barre_selection)
+        rangee_sel.setContentsMargins(16, 6, 16, 6)
+        self.compte_selection = QLabel("")
+        self.compte_selection.setFont(ui_font(10, QFont.DemiBold))
+        rangee_sel.addWidget(self.compte_selection, 1)
+        for libelle, action, genre in (("Copier", self._copier_selection, "quiet"),
+                                       ("Tout sélectionner", lambda: self.messages.tout_selectionner(), "quiet"),
+                                       ("Supprimer", lambda: self._supprimer_elements(list(self.messages.choisies)), "danger"),
+                                       ("Annuler", lambda: self.messages.annuler_selection(), "quiet")):
+            bouton = QPushButton(libelle)
+            style_button(bouton, genre)
+            bouton.setFont(ui_font(9))
+            bouton.clicked.connect(action)
+            rangee_sel.addWidget(bouton)
+        self.barre_selection.hide()
+        layout.addWidget(self.barre_selection)
+
         self.messages = MessageView()
+        self.messages.sur_selection = self._sur_selection
+        self.messages.sur_supprimer = self._supprimer_elements
         layout.addWidget(self.messages, 1)
 
         self.composer = Composer()
@@ -1369,6 +1392,43 @@ class MainWindow(QMainWindow):
                 f"  Transfert terminé : {transfer.manifest.name}", C["verified"])
         self.refresh_peers()
 
+    # ------------------------------------------------------------ sélection
+
+    def _sur_selection(self, nombre: int) -> None:
+        self.barre_selection.setVisible(nombre > 0)
+        self.compte_selection.setText(f"{nombre} sélectionné(s)")
+
+    def _copier_selection(self) -> None:
+        from PyQt5.QtWidgets import QApplication
+        QApplication.clipboard().setText(self.messages.texte_selection())
+        self.notify("Copié.")
+        self.messages.annuler_selection()
+
+    def _supprimer_elements(self, cles: list) -> None:
+        """Supprime de CET ordinateur des messages et des fichiers ; le correspondant garde les siens."""
+        if not cles:
+            return
+        reponse = QMessageBox.question(
+            self, "Supprimer",
+            f"Supprimer {len(cles)} élément(s) de cet ordinateur ?\n\n"
+            "Votre correspondant garde les siens. Les fichiers reçus sont effacés du dossier de NKUL ; "
+            "un fichier envoyé reste où vous l'aviez pris.")
+        if reponse != QMessageBox.Yes:
+            return
+        faits = []
+        for cle in cles:
+            genre, _, ident = cle.partition(":")
+            ok = (self.kernel.transfers.supprimer(ident) if genre == "fichier"
+                  else self.kernel.messages.supprimer(ident))
+            if ok:
+                faits.append(cle)
+                if genre == "fichier":
+                    getattr(self, "_media_bubbles", {}).pop(ident, None)
+                else:
+                    self.messages.bulles.pop(ident, None)
+        self.messages.retirer(cles)
+        self.notify(f"{len(faits)} élément(s) supprimé(s).")
+
     def _on_media_action(self, action: str, transfer_id: str) -> None:
         """Traite un clic sur une bulle de transfert."""
         if action in ("accept", "reject"):
@@ -1394,6 +1454,9 @@ class MainWindow(QMainWindow):
             from ...core.transfer.manager import COMPLET
             if transfer is None or not transfer.path or transfer.state != COMPLET:
                 return
+            if transfer.direction == "in" and not transfer.lu_a:
+                # Ouvert = lu (20/12) : l'expéditeur voit ✓✓ ouvert, comme pour un texte.
+                asyncio.ensure_future(self._media_ecoute(transfer_id))
             self.ouvrir_fichier(transfer.path)
             return
         if action == "reveal":
@@ -1773,7 +1836,8 @@ class MainWindow(QMainWindow):
                               else element.peer_id[:12] + "…")
                 self.messages.add_message(
                     element.content, element.direction == "out", element.timestamp,
-                    author=auteur, delivered=element.delivered)
+                    author=auteur, delivered=element.delivered,
+                    message_id=element.message_id)
             else:
                 bulle = self.messages.add_media(
                     element, element.direction == "out", self._on_media_action)

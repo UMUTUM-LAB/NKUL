@@ -35,6 +35,8 @@ class DiscussionsActivity : EcranNkul() {
     private var categorie = ""
     private lateinit var filtres: android.widget.HorizontalScrollView
     private lateinit var rangeeFiltres: LinearLayout
+    /** Invitations de groupe reçues, en attente du totem (onglet Groupes). */
+    private lateinit var invitations: LinearLayout
 
     override fun construire() {
         title = "NKUL"   // reste le nom lu par les lecteurs d'écran
@@ -72,6 +74,8 @@ class DiscussionsActivity : EcranNkul() {
             isHorizontalScrollBarEnabled = false; visibility = View.GONE; addView(rangeeFiltres)
         }
         racine.ajouter(filtres)
+        invitations = colonne(8).apply { setPadding(dp(12), 0, dp(12), dp(4)); visibility = View.GONE }
+        racine.ajouter(invitations)
 
         liste = ListView(this).apply {
             adapter = adaptateur
@@ -114,6 +118,7 @@ class DiscussionsActivity : EcranNkul() {
             else -> "contacts" to "contacts"
         }
         Noyau.async("silence") { r -> if (r.ok()) Noyau.silence = r.optBoolean("actif") }
+        if (ongletGroupes) majInvitations() else invitations.visibility = View.GONE
         Noyau.async(fonction) { r ->
             if (!r.ok()) { bulle(r.erreur()); return@async }
             val tous = (r.optJSONArray(cle) ?: org.json.JSONArray()).objets()
@@ -178,8 +183,47 @@ class DiscussionsActivity : EcranNkul() {
         }
     }
 
+    private fun majInvitations() {
+        Noyau.async("invitations") { r ->
+            val l = (r.optJSONArray("invitations") ?: org.json.JSONArray()).objets()
+            invitations.removeAllViews()
+            invitations.visibility = if (l.isEmpty() || !ongletGroupes) View.GONE else View.VISIBLE
+            for (i in l) {
+                val carte = colonne(4).apply {
+                    background = fond(R.color.petrole_doux, 12)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                }
+                carte.ajouter(texte(tr("Invitation au groupe") + " « ${i.optString("nom")} »" +
+                    (i.optString("fondateur").takeIf { it.isNotEmpty() }?.let { " — " + tr("fondé par") + " $it" } ?: ""),
+                    14.5f, gras = true, brut = true))
+                carte.ajouter(sousTitre("Il vous faut le totem, transmis de vive voix par un membre."))
+                carte.ajouter(bouton("Saisir le totem") { saisirTotem(i.optString("group_id"), i.optString("nom")) })
+                invitations.ajouter(carte)
+            }
+        }
+    }
+
+    private fun saisirTotem(gid: String, nom: String) {
+        demanderTexte(tr("Rejoindre") + " « $nom »", "Totem") { totem ->
+            Noyau.async("rejoindre", gid, totem.trim()) { r ->
+                bulle(if (r.ok()) tr("Groupe rejoint :") + " $nom" else r.erreur())
+                rafraichir()
+            }
+        }
+    }
+
     override fun evenement(ev: JSONObject) {
         val t = ev.optString("type")
+        if (t == "group.invited") {
+            // Comme sur PC : on propose aussitôt de saisir le totem.
+            Noyau.async("invitations") { r ->
+                val i = (r.optJSONArray("invitations") ?: org.json.JSONArray()).objets().lastOrNull() ?: return@async
+                confirmer("Invitation", tr("Invitation au groupe") + " « ${i.optString("nom")} ». " +
+                    tr("Pour le rejoindre, il vous faut le totem, transmis de vive voix. Le saisir maintenant ?"), "Saisir le totem") {
+                    saisirTotem(i.optString("group_id"), i.optString("nom"))
+                }
+            }
+        }
         if (t.startsWith("message.") || t.startsWith("peer.") || t.startsWith("group.") ||
             t == "conversation.ephemere" || t == "messages.expires") bientot()
     }

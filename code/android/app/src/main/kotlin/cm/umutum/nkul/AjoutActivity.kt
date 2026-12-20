@@ -139,8 +139,23 @@ class AjoutActivity : EcranNkul() {
         if (!r.ok()) { bulle(r.erreur()); return }
         val pid = r.optString("peer_id")
         r.optString("message").takeIf { it.isNotBlank() }?.let { bulle(it) }
-        startActivity(Intent(this, VerificationActivity::class.java).putExtra("peer_id", pid).putExtra("apres_ajout", true))
-        finish()
+        val suite = {
+            startActivity(Intent(this, VerificationActivity::class.java).putExtra("peer_id", pid).putExtra("apres_ajout", true))
+            finish()
+        }
+        if (r.has("joignable") && !r.optBoolean("joignable")) {
+            // Enregistré, mais pas joint : on dit pourquoi, et ce qui peut marcher.
+            android.app.AlertDialog.Builder(this).setTitle(tr("Ajouté, mais pas encore joint"))
+                .setMessage(r.optString("raison") + "\n\n" + tr("Ce qui marche souvent :") + "\n" +
+                    tr("• Faites charger VOTRE carte par lui : si son côté bloque l'entrée, sa connexion vers vous passera peut-être.") + "\n" +
+                    tr("• Rejoignez le même point d'accès (Réglages › Wi-Fi sans routeur) : un téléphone ouvre le réseau, l'autre le rejoint.") + "\n" +
+                    tr("• Sur PC, autorisez NKUL dans le pare-feu de Windows pour tous les réseaux (proposé au démarrage)."))
+                .setPositiveButton(tr("Continuer")) { _, _ -> suite() }
+                .setNeutralButton(tr("Montrer ma carte")) { _, _ ->
+                    startActivity(Intent(this, CarteActivity::class.java)); finish()
+                }
+                .setCancelable(false).show()
+        } else suite()
     }
 
     companion object { const val CHOIX_CARTE = 71 }

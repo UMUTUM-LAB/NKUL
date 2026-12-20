@@ -31,6 +31,16 @@ fun android.app.Activity.copierDansCache(uri: Uri, dossier: String): File? = run
     f
 }.getOrNull()
 
+/** « Invitation remise à X » ou « en attente : Y (partira à son retour) ». */
+fun bilanInvitation(r: JSONObject): String {
+    val remises = r.optJSONArray("remises")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+    val attente = r.optJSONArray("en_attente")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+    return listOfNotNull(
+        remises.takeIf { it.isNotEmpty() }?.let { tr("Invitation remise à") + " " + it.joinToString(", ") + ". " + tr("Donnez-lui le totem de vive voix.") },
+        attente.takeIf { it.isNotEmpty() }?.let { tr("Hors ligne :") + " " + it.joinToString(", ") + " — " + tr("l'invitation partira à son retour.") }
+    ).joinToString("\n").ifEmpty { tr("Personne à inviter.") }
+}
+
 fun tailleLibelle(o: Long): String = when {
     o < 1024 -> "$o o"
     o < 1024 * 1024 -> "${o / 1024} Ko"
@@ -564,8 +574,8 @@ class GroupeActivity : EcranNkul() {
             if (gens.isEmpty()) { bulle("Tous vos correspondants sont déjà membres."); return@async }
             android.app.AlertDialog.Builder(this).setTitle(tr("Inviter"))
                 .setItems(gens.map { it.optString("nom") }.toTypedArray()) { _, n ->
-                    Noyau.async("inviter_groupe", gid, gens[n].optString("peer_id")) { x ->
-                        bulle(if (x.ok()) x.optString("sortie").ifBlank { "Invitation envoyée." }.trim() else x.erreur())
+                    Noyau.async("inviter", gid, JSONArray(listOf(gens[n].optString("peer_id"))).toString()) { x ->
+                        bulle(if (x.ok()) bilanInvitation(x) else x.erreur())
                         rafraichir()
                     }
                 }.setNegativeButton(tr("Annuler"), null).show()

@@ -189,6 +189,9 @@ def test_diffusion_par_chaque_reseau(monkeypatch):
     from nkul.core.network import discovery
     monkeypatch.setattr(discovery, "adresses_locales",
                         lambda: {"127.0.0.1", "192.168.43.17", "10.0.75.1", "169.254.3.4"})
+    # Masques connus (/24, cas d'une box) : exactement une diffusion par réseau.
+    # Masques plus larges : voir tests/test_diffusion_masque.py (rapport du 20/12).
+    monkeypatch.setattr(discovery, "masques_locaux", lambda: {"192.168.43.17": 24, "10.0.75.1": 24})
     cibles = discovery.PeerDiscovery.destinations_diffusion()
     assert cibles[0] == "255.255.255.255"
     assert set(cibles) == {"255.255.255.255", "192.168.43.255", "10.0.75.255"}

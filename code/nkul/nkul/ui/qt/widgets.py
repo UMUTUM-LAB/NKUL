@@ -97,6 +97,10 @@ class TexteCoupable(QLabel):
         if self.hasSelectedText():
             menu.addAction("Copier la sélection", self._copier)
         menu.addAction("Copier le message", lambda: self._copier(tout=True))
+        extra = getattr(self, "menu_extra", None)
+        if extra is not None:
+            menu.addSeparator()
+            extra(menu)
         menu.popup(self.mapToGlobal(position))
 from .theme import style_button, C, mono_font, trust_color, trust_hint, ui_font
 
@@ -384,6 +388,33 @@ def style_bulle(objet: str, sortant: bool) -> str:
             f" border-radius: {RAYON_BULLE}px; border-top-{coin}-radius: 4px; }}")
 
 
+class _Voile(QWidget):
+    """
+    Couvre une ligne du fil en mode sélection : un clic la coche ou la
+    décoche (au lieu d'ouvrir la photo ou de sélectionner le texte), et une
+    teinte montre ce qui est choisi.
+    """
+
+    def __init__(self, rangee, sur_clic) -> None:
+        super().__init__(rangee)
+        self.choisi = False
+        self._sur_clic = sur_clic
+        self.setCursor(Qt.PointingHandCursor)
+        self.hide()
+
+    def paintEvent(self, _evenement) -> None:   # noqa: N802 - API Qt
+        if self.choisi:
+            from PyQt5.QtGui import QColor, QPainter
+            peintre = QPainter(self)
+            peintre.fillRect(self.rect(), QColor(30, 140, 130, 70))
+            peintre.end()
+
+    def mousePressEvent(self, evenement) -> None:  # noqa: N802 - API Qt
+        if evenement.button() == Qt.LeftButton:
+            self._sur_clic()
+        evenement.accept()
+
+
 class Rangee(QWidget):
     """
     Une ligne du fil : la bulle, calée à droite (envoyée) ou à gauche (reçue).
@@ -420,6 +451,9 @@ class Rangee(QWidget):
     def resizeEvent(self, evenement) -> None:     # noqa: N802 - API Qt
         super().resizeEvent(evenement)
         self.ajuster()
+        voile = getattr(self, "voile", None)
+        if voile is not None:
+            voile.setGeometry(self.rect())
 
 
 class MessageBubble(QWidget):
@@ -721,7 +755,12 @@ class MediaBubble(QFrame):
             suffixe = f" · ~{reste:.0f} s" if reste and reste > 1 else ""
             self.etat.setText(f"{sens} {self.transfer.progress * 100:.0f} %{suffixe}")
         elif etat == COMPLET and self.transfer.path:
-            self.etat.setText(f"enregistré · {self.transfer.path.name}")
+            lu = getattr(self.transfer, "lu_a", 0)
+            if self.sortant:
+                # Photo ou document : « ✓✓ ouvert le … » quand le correspondant l'a ouvert (20/12).
+                self.etat.setText(f"✓✓ ouvert le {horodatage(lu)}" if lu else "✓ remis")
+            else:
+                self.etat.setText(f"enregistré · {self.transfer.path.name}")
         else:
             self.etat.setText(etat)
         self.etat.setStyleSheet(
@@ -849,6 +888,12 @@ class MessageView(QScrollArea):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.bulles: dict = {}               # identifiant → bulle (mises à jour sur place)
+        # Sélection (20/12) : « m:<id> » pour un message, « fichier:<id> » pour un
+        # fichier. La fenêtre fournit les deux rappels.
+        self.lignes: dict[str, Rangee] = {}
+        self.choisies: list[str] = []
+        self.sur_selection = None            # (nombre) -> None : afficher/masquer la barre
+        self.sur_supprimer = None            # (clés) -> None : suppression demandée
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
@@ -903,6 +948,11 @@ class MessageView(QScrollArea):
         visibles sous les nouveaux.
         """
         self.bulles.clear()
+        self.lignes.clear()
+        if self.choisies:
+            self.choisies = []
+            if self.sur_selection:
+                self.sur_selection(0)
         while self._layout.count() > 2:          # le bouton (0) et l'étirement (fin) restent
             item = self._layout.takeAt(1)
             widget = item.widget()
@@ -954,7 +1004,11 @@ class MessageView(QScrollArea):
                                lu=lu, expire_a=expire_a)
         if message_id:
             self.bulles[message_id] = bubble
-        self._inserer(Rangee(bubble, outgoing))
+        rangee = Rangee(bubble, outgoing)
+        if message_id:
+            self._armer(rangee, "m:" + message_id)
+            bubble.contenu.menu_extra = lambda menu, r=rangee: self._actions(menu, r)
+        self._inserer(rangee)
         return bubble
 
     def add_media(self, transfer, outgoing: bool, on_action=None) -> "MediaBubble":
@@ -962,8 +1016,92 @@ class MessageView(QScrollArea):
         bulle = MediaBubble(transfer, outgoing)
         if on_action is not None:
             bulle.action.connect(on_action)
-        self._inserer(Rangee(bulle, outgoing))
+        rangee = Rangee(bulle, outgoing)
+        self._armer(rangee, "fichier:" + transfer.transfer_id)
+        self._inserer(rangee)
         return bulle
+
+    # ------------------------------------------------------------ sélection
+
+    def _armer(self, rangee, cle: str) -> None:
+        """Clic droit : Sélectionner, Supprimer ; voile de sélection."""
+        rangee.cle = cle
+        rangee.voile = _Voile(rangee, lambda r=rangee: self.basculer(r))
+        if self.choisies:
+            rangee.voile.show()
+        rangee.setContextMenuPolicy(Qt.CustomContextMenu)
+        rangee.customContextMenuRequested.connect(
+            lambda position, r=rangee: self._menu_rangee(r, position))
+        self.lignes[cle] = rangee
+
+    def _menu_rangee(self, rangee, position) -> None:
+        from PyQt5.QtWidgets import QMenu
+        menu = QMenu(self)
+        self._actions(menu, rangee)
+        menu.popup(rangee.mapToGlobal(position))
+
+    def _actions(self, menu, rangee) -> None:
+        menu.addAction("Sélectionner" if rangee.cle not in self.choisies else "Désélectionner",
+                       lambda: self.basculer(rangee))
+        menu.addAction("Supprimer de cet ordinateur",
+                       lambda: self.sur_supprimer and self.sur_supprimer([rangee.cle]))
+
+    def basculer(self, rangee) -> None:
+        if rangee.cle in self.choisies:
+            self.choisies.remove(rangee.cle)
+        else:
+            self.choisies.append(rangee.cle)
+        rangee.voile.choisi = rangee.cle in self.choisies
+        rangee.voile.update()
+        self._montrer_voiles(bool(self.choisies))
+        if self.sur_selection:
+            self.sur_selection(len(self.choisies))
+
+    def tout_selectionner(self) -> None:
+        self.choisies = list(self.lignes)
+        for r in self.lignes.values():
+            r.voile.choisi = True
+            r.voile.update()
+        self._montrer_voiles(True)
+        if self.sur_selection:
+            self.sur_selection(len(self.choisies))
+
+    def annuler_selection(self) -> None:
+        self.choisies = []
+        for r in self.lignes.values():
+            r.voile.choisi = False
+        self._montrer_voiles(False)
+        if self.sur_selection:
+            self.sur_selection(0)
+
+    def _montrer_voiles(self, oui: bool) -> None:
+        for r in self.lignes.values():
+            r.voile.setGeometry(r.rect())
+            r.voile.setVisible(oui)
+            if oui:
+                r.voile.raise_()
+
+    def texte_selection(self) -> str:
+        textes = []
+        for cle in self.choisies:
+            r = self.lignes.get(cle)
+            contenu = getattr(getattr(r, "bulle", None), "contenu", None)
+            if contenu is not None:
+                textes.append(contenu.texte_original)
+        return "\n".join(textes)
+
+    def retirer(self, cles) -> None:
+        """Enlève du fil les lignes supprimées, sans tout recharger."""
+        for cle in cles:
+            r = self.lignes.pop(cle, None)
+            if r is not None:
+                r.setParent(None)
+                r.deleteLater()
+            if cle in self.choisies:
+                self.choisies.remove(cle)
+        self._montrer_voiles(bool(self.choisies))
+        if self.sur_selection:
+            self.sur_selection(len(self.choisies))
 
     def add_notice(self, text: str) -> None:
         """Message système : une pastille centrée et discrète."""

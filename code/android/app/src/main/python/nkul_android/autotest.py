@@ -253,10 +253,17 @@ def _eprouver_outils(pont, j, bk, beta, beta_id, base, totem) -> str:
 
     # Groupe complet : Bêta invité et membre, fichier et vocal dans le groupe
     gid = next((g["group_id"] for g in j(pont.groupes()).get("groupes", []) if g["nom"] == "autotest"), "")
-    r = j(pont.inviter_groupe(gid, beta_id))
-    time.sleep(1.0)
+    r = j(pont.inviter(gid, json.dumps([beta_id])))
+    verifier("invitation_remise", r.get("ok") and r.get("remises"), r)
+    en_attente = False
+    for _ in range(20):
+        if gid in bk.groups._pending_invites:
+            en_attente = True
+            break
+        time.sleep(0.25)
+    verifier("invitation_recue", en_attente)
     try:
-        g_beta = beta(_rejoindre(bk, "autotest", totem))
+        g_beta = beta(_rejoindre(bk, gid, totem))
     except Exception as e:  # noqa: BLE001
         g_beta = None
         echecs.append(f"rejoindre ({e})")
@@ -278,6 +285,28 @@ def _eprouver_outils(pont, j, bk, beta, beta_id, base, totem) -> str:
     verifier("fil_groupe", sum(1 for e in fil if e.get("genre") == "fichier") >= 2, [e.get("genre") for e in fil])
     r = j(pont.renommer_groupe(gid, "autotest-renommé"))
     verifier("renommer_groupe", r.get("ok") and j(pont.groupe(gid))["groupe"]["nom"] == "autotest-renommé", r)
+
+    # Accusé d'ouverture pour une photo (pas seulement les vocaux)
+    photo = next((e for e in (j(pont.fil(beta_id)).get("fil") or [])
+                  if e.get("genre") == "fichier" and e.get("sens") == "in" and e.get("etat") == "complet"), None)
+    if photo is None:
+        echecs.append("accuse_photo (aucune photo reçue)")
+    else:
+        j(pont.media_ecoute(photo["transfer_id"]))
+        vu = False
+        for _ in range(20):
+            t_beta = bk.transfers.get(photo["transfer_id"])
+            if t_beta is not None and t_beta.lu_a:
+                vu = True
+                break
+            time.sleep(0.25)
+        verifier("accuse_photo", vu)
+
+    # Ajout d'un pair injoignable : réponse rapide, avec la raison
+    debut = time.monotonic()
+    r = j(pont.ajouter("Fantôme", "ab" * 32, "127.0.0.1:9"))
+    verifier("diagnostic_injoignable", r.get("ok") and r.get("joignable") is False and r.get("raison")
+             and time.monotonic() - debut < 8, (r, round(time.monotonic() - debut, 1)))
 
     # Recherche
     j(pont.envoyer(beta_id, "le baobab de Douala"))

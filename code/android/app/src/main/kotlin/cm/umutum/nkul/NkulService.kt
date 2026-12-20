@@ -148,13 +148,15 @@ class NkulService : Service() {
             return
         }
         if (type == "call.historique") { appelManque(ev); return }
-        if (type != "message.received" && type != "group.message" && type != "transfer.offered") return
+        if (type != "message.received" && type != "group.message" && type != "transfer.offered" && type != "group.invited") return
         val pair = ev.optString("peer_id")
         if (Noyau.ecransVisibles > 0 && Noyau.conversationVisible != null && Noyau.conversationVisible == pair) return
-        if (Noyau.ecransVisibles > 0 && type == "group.message") return
+        if (Noyau.ecransVisibles > 0 && (type == "group.message" || type == "group.invited")) return
         val (titre, corps) = when (type) {
             "message.received" -> ev.optString("nom", "Nouveau message") to ev.optString("apercu", "")
             "transfer.offered" -> tr("Fichier proposé") to tr("Un correspondant vous propose un fichier.")
+            "group.invited" -> tr("Invitation de groupe") to (tr("Invitation au groupe") + " « ${ev.optString("name")} ». " +
+                tr("Ouvrez l'onglet Groupes et saisissez le totem."))
             else -> tr("Message de groupe") to tr("Nouveau message dans un groupe.")
         }
         // Ne pas déranger : même notification, sur le canal sans son ni vibration

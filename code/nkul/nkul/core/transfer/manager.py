@@ -42,7 +42,7 @@ class Transfer:
     path: Path | None = None
     started_at: float = field(default_factory=time.time)
     last_activity: float = field(default_factory=time.time)
-    lu_a: int = 0                     # message vocal/vidéo écouté ou vu (17.11)
+    lu_a: int = 0                     # fichier reçu ouvert : vocal écouté, photo vue… (17.11, 20/12)
 
     @property
     def transfer_id(self) -> str:

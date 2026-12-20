@@ -656,13 +656,17 @@ class Kernel(ReseauMixin):
 
     async def marquer_media_lu(self, transfer_id: str) -> bool:
         """
-        Un message vocal ou vidéo reçu vient d'être écouté (ou regardé) :
-        il est daté, et l'expéditeur en est prévenu comme pour un texte lu
-        (rapport 17.10 : « on n'a pas le statut de lecture de ces derniers »).
+        Un fichier reçu vient d'être ouvert — message vocal ou vidéo écouté,
+        photo regardée, document ouvert : il est daté, et l'expéditeur en est
+        prévenu comme pour un texte lu (rapport 17.10 : « on n'a pas le statut
+        de lecture de ces derniers » ; rapport Android du 20/12 : les photos
+        et documents non plus).
         """
+        from ..transfer.manager import COMPLET
         transfert = self.transfers.get(transfer_id)
-        if (transfert is None or transfert.direction != "in"
-                or not getattr(transfert.manifest, "nature", "") or transfert.lu_a):
+        if transfert is None or transfert.direction != "in" or transfert.lu_a:
+            return False
+        if not getattr(transfert.manifest, "nature", "") and transfert.state != COMPLET:
             return False
         transfert.lu_a = int(time.time())
         self.transfers._persist(transfert)

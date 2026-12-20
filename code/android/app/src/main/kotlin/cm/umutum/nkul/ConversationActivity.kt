@@ -306,11 +306,12 @@ class ConversationActivity : EcranNkul() {
             Tuile(R.drawable.ic_camera, "Photo", R.color.tuile_photo) { prendrePhoto() },
             Tuile(R.drawable.ic_galerie, "Galerie", R.color.tuile_galerie) {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*")), CHOIX_FICHIER)
+                    .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), CHOIX_FICHIER)
             },
             Tuile(R.drawable.ic_fichier, "Document", R.color.tuile_document) {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*"), CHOIX_FICHIER)
+                    .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), CHOIX_FICHIER)
             },
             Tuile(R.drawable.ic_micro, "Message vocal", R.color.tuile_vocal) { commencerVocal() },
             Tuile(R.drawable.ic_video, "Message vidéo", R.color.tuile_video) {
@@ -378,7 +379,14 @@ class ConversationActivity : EcranNkul() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
-        if (requestCode == CHOIX_FICHIER && resultCode == RESULT_OK && uri != null) proposerFichier(uri)
+        if (requestCode == CHOIX_FICHIER && resultCode == RESULT_OK) {
+            // Plusieurs fichiers choisis d'un coup : ils arrivent dans clipData.
+            val uris = mutableListOf<Uri>()
+            data?.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let { uris.add(it) } }
+            if (uris.isEmpty() && uri != null) uris.add(uri)
+            if (uris.size > 1) bulle(tr("Envoi de") + " ${uris.size} " + tr("fichiers…"))
+            proposerFichiers(uris.distinct().take(30))
+        }
         if (requestCode == PHOTO) {
             val f = photoEnCours
             photoEnCours = null
@@ -400,6 +408,39 @@ class ConversationActivity : EcranNkul() {
             bulle(if (r.ok()) tr("Photo envoyée.") + echecsGroupe(r) else r.erreur())
             rafraichir()
         }
+    }
+
+    /** Les fichiers choisis sont proposés l'un après l'autre, dans l'ordre. */
+    private fun proposerFichiers(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (uris.size == 1) { proposerFichier(uris[0]); return }
+        Noyau.fond {
+            var ok = 0
+            val erreurs = mutableListOf<String>()
+            for (u in uris) {
+                val r = copierEtProposer(u)
+                if (r.ok()) ok++ else erreurs.add(r.erreur())
+            }
+            Noyau.ecran {
+                bulle("$ok/${uris.size} " + tr("fichiers proposés.") + (erreurs.firstOrNull()?.let { "\n$it" } ?: ""))
+                rafraichir()
+            }
+        }
+    }
+
+    private fun copierEtProposer(uri: Uri): JSONObject {
+        var nom = "fichier"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) nom = it.getString(0) ?: nom
+        }
+        // Un dossier par fichier : deux fichiers du même nom ne s'écrasent pas.
+        val dossier = File(cacheDir, "envois/" + System.nanoTime()).apply { mkdirs() }
+        val copie = File(dossier, nom.replace("/", "_"))
+        return runCatching {
+            contentResolver.openInputStream(uri)!!.use { i -> copie.outputStream().use { i.copyTo(it) } }
+            if (groupe.isNotEmpty()) Noyau.appel("envoyer_fichier_groupe", groupe, copie.absolutePath)
+            else Noyau.appel("envoyer_fichier", pair, copie.absolutePath)
+        }.getOrElse { Noyau.erreur(it.message ?: "Lecture impossible.") }
     }
 
     /** Le fichier choisi est recopié dans le cache, puis proposé au correspondant. */
@@ -430,7 +471,7 @@ class ConversationActivity : EcranNkul() {
             authEnCours = false
             bulle(tr("Authentifié :") + " " + (fiche?.optString("nom") ?: "") + ". " + tr("Vous pouvez l'appeler."))
         }
-        if (concerne && (t.startsWith("message.") || t.startsWith("transfer.") || t.startsWith("peer.") ||
+        if (concerne && (t == "media.lu" || t.startsWith("message.") || t.startsWith("transfer.") || t.startsWith("peer.") ||
                 t.startsWith("group.") || t == "conversation.ephemere" || t == "messages.expires")) bientot()
     }
 
@@ -603,7 +644,7 @@ class ConversationActivity : EcranNkul() {
         val choix = arrayOf("Ouvrir avec…", "Enregistrer dans Téléchargements", "Partager")
         AlertDialog.Builder(this).setTitle(tr(nom)).setItems(choix.map { tr(it) }.toTypedArray()) { _, n ->
             when (n) {
-                0 -> ouvrirAvec(chemin, nom)
+                0 -> { if (!t.optBoolean("sortant") && t.optInt("lu_a") == 0) marquerOuvert(t); ouvrirAvec(chemin, nom) }
                 1 -> enregistrer(t)
                 else -> partagerFichier(chemin, nom)
             }
@@ -619,13 +660,19 @@ class ConversationActivity : EcranNkul() {
         val entrant = !t.optBoolean("sortant")
         if (entrant && t.optString("etat") != "complet") return
         if (chemin.isEmpty() || !File(chemin).exists()) { bulle("Fichier introuvable."); return }
+        // Ouvert = lu : l'expéditeur voit ✓✓ (vu, écouté ou ouvert), comme pour un texte.
+        if (entrant && t.optInt("lu_a") == 0 && !Images.estAudio(nom, mime, nature)) marquerOuvert(t)
         when {
-            Images.estVideo(nom, mime, nature) -> LecteurVideoActivity.ouvrir(this, chemin,
-                if (entrant && nature == "video") t.optString("transfer_id") else null)
+            Images.estVideo(nom, mime, nature) -> LecteurVideoActivity.ouvrir(this, chemin, null)
             Images.estImage(nom, mime) -> startActivity(Intent(this, VisionneuseActivity::class.java).putExtra("chemin", chemin))
             Images.estAudio(nom, mime, nature) -> lireAudio(t)
             else -> ouvrirAvec(chemin, nom)
         }
+    }
+
+    private fun marquerOuvert(t: JSONObject) {
+        t.put("lu_a", (System.currentTimeMillis() / 1000).toInt())
+        Noyau.async("media_ecoute", t.optString("transfer_id"))
     }
 
     private fun lireAudio(t: JSONObject) {
@@ -634,8 +681,8 @@ class ConversationActivity : EcranNkul() {
         if (!LecteurAudio.basculer(chemin) { adaptateur.notifyDataSetChanged() }) {
             bulle("Ce son ne peut pas être lu sur ce téléphone."); return
         }
-        if (!deja && !t.optBoolean("sortant") && t.optString("nature").let { it == "vocal" || it == "repondeur" } &&
-            t.optInt("lu_a") == 0) Noyau.async("media_ecoute", t.optString("transfer_id"))
+        if (!deja && !t.optBoolean("sortant") &&
+            t.optInt("lu_a") == 0) marquerOuvert(t)
         adaptateur.notifyDataSetChanged()
     }
 
@@ -694,8 +741,8 @@ class ConversationActivity : EcranNkul() {
                 .setMultiChoiceItems(gens.map { it.optString("nom") }.toTypedArray(), coches) { _, n, oui -> coches[n] = oui }
                 .setPositiveButton(tr("Inviter")) { _, _ ->
                     val choisis = gens.filterIndexed { n, _ -> coches[n] }.map { it.optString("peer_id") }
-                    if (choisis.isNotEmpty()) Noyau.async("inviter", groupe, ArrayList(choisis)) { res ->
-                        bulle(if (res.ok()) "Invitation envoyée." else res.erreur())
+                    if (choisis.isNotEmpty()) Noyau.async("inviter", groupe, JSONArray(choisis).toString()) { res ->
+                        bulle(if (res.ok()) bilanInvitation(res) else res.erreur())
                     }
                 }.setNegativeButton(tr("Annuler"), null).show()
         }
@@ -727,8 +774,14 @@ class ConversationActivity : EcranNkul() {
                 if (moi) {
                     val etat = m.optString("etat")
                     val (signe, couleurId) = when {
-                        m.optInt("lu_a") > 0 -> (if (Images.estVideo(m.optString("nom"), m.optString("mime"), m.optString("nature")))
-                            "✓✓ vu" else "✓✓ écouté") to R.color.accent_texte
+                        m.optInt("lu_a") > 0 -> {
+                            val (n, mi, na) = Triple(m.optString("nom"), m.optString("mime"), m.optString("nature"))
+                            when {
+                                Images.estAudio(n, mi, na) -> "✓✓ écouté"
+                                Images.estVideo(n, mi, na) || Images.estImage(n, mi) -> "✓✓ vu"
+                                else -> "✓✓ ouvert"
+                            } to R.color.accent_texte
+                        }
                         etat == "complet" -> "✓" to R.color.ardoise
                         etat == "refusé" -> "refusé" to R.color.danger
                         etat == "échoué" -> "échec" to R.color.danger
