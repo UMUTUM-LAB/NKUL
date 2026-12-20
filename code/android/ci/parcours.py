@@ -112,9 +112,18 @@ def main():
     if len(champs) < 3:
         noter("creation", f"échec ({len(champs)} champ(s))")
         return
-    for champ, valeur in zip(champs[:3], ["Aicha", "tambour-wouri-2026-essai", "tambour-wouri-2026-essai"]):
-        toucher(champ)
+    # L'écran est relu avant chaque champ : le clavier qui s'ouvre fait défiler
+    # la page, et les positions lues au départ visaient toutes le premier champ
+    # (essai du 20/12 : les trois textes tapés dans le champ du nom).
+    for rang, valeur in enumerate(["Aicha", "tambour-wouri-2026-essai", "tambour-wouri-2026-essai"]):
+        champs = [n for n in noeuds(ecran()) if n.get("class") == "android.widget.EditText"]
+        if len(champs) <= rang:
+            noter("creation", f"échec (champ {rang + 1} introuvable)")
+            return
+        toucher(champs[rang])
         saisir(valeur)
+        adb("shell", "input", "keyevent", "111")  # ferme le clavier avant le champ suivant
+        time.sleep(0.8)
     adb("shell", "input", "keyevent", "111")      # ferme le clavier
     time.sleep(1)
     b = chercher(texte="Créer mon identité", delai=5)

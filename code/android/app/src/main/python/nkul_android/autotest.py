@@ -399,7 +399,11 @@ def lancer(dossier_base: str = "", port_base: int = 18950) -> str:
     sortie: list[str] = []
     base = Path(dossier_base) if dossier_base else Path(tempfile.mkdtemp(prefix="nkul-autotest-"))
     shutil.rmtree(base, ignore_errors=True)
-    base.mkdir(parents=True)
+    # Un reste de l'essai précédent (fichier encore ouvert) ne doit pas l'arrêter :
+    # essai sur émulateur du 20/12, « FileExistsError: …/cache/autotest ».
+    if base.exists():
+        base = base.with_name(f"{base.name}-{os.getpid()}-{int(time.time())}")
+    base.mkdir(parents=True, exist_ok=True)
     beta_noyau = {}
 
     def j(texte):
