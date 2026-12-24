@@ -936,10 +936,21 @@ def test_boucle_par_selecteur_imposee():
     source = (Path(__file__).resolve().parents[2]
               / "nkul" / "ui" / "qt" / "app.py").read_text(encoding="utf-8")
     code = "\n".join(l for l in source.splitlines() if not l.strip().startswith("#"))
-    assert "qasync.QSelectorEventLoop(" in code, \
-        "l'interface doit instancier explicitement QSelectorEventLoop"
+    assert "_boucle_selecteur()(" in code, \
+        "l'interface doit instancier explicitement la boucle par sélecteur"
     assert not re.search(r"qasync\.QEventLoop\(", code), \
         "qasync.QEventLoop est le proactor IOCP sous Windows : à proscrire"
+
+
+def test_boucle_par_selecteur_sans_qasync_ancien(monkeypatch):
+    """qasync 0.29 ne définit plus QSelectorEventLoop sous Windows : on la recompose (24/12)."""
+    import qasync
+    from nkul.ui.qt import app as module_app
+    monkeypatch.delattr(qasync, "QSelectorEventLoop", raising=False)
+    classe = module_app._boucle_selecteur()
+    import selectors  # noqa: F401
+    from qasync._unix import _SelectorEventLoop
+    assert issubclass(classe, qasync._QEventLoop) and issubclass(classe, _SelectorEventLoop)
 
 
 def test_aucun_dialogue_bloquant_dans_un_contexte_asynchrone():

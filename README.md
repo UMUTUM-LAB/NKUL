@@ -9,7 +9,7 @@ portait les messages d'un village à l'autre, et ces messages n'étaient émis,
 décodés et relayés que par les initiés. C'est la description exacte de ce que
 fait ce logiciel.
 
-Auteur : **Metsiem Éric Gabriel**, Douala.  ·  Version courante : **17.18.0**
+Auteur : **Metsiem Éric Gabriel**, Douala.  ·  Version courante : **17.18.1**
 
 ![Conversation](analyse/imgs/captures/01-conversation.png)
 
@@ -19,7 +19,7 @@ Auteur : **Metsiem Éric Gabriel**, Douala.  ·  Version courante : **17.18.0**
 
 **[NKUL pour Windows 10 et 11 — dernière version](https://github.com/UMUTUM-LAB/NKUL/releases/latest)**
 
-Sur la page de la version : télécharger `NKUL_v17.18.0_Windows.zip`, le
+Sur la page de la version : télécharger `NKUL_v17.18.1_Windows.zip`, le
 décompresser **entier** (clic droit › Extraire tout), lancer `NKUL\NKUL.exe`.
 Le mode d'emploi en PDF est dans le dossier et sur la même page.
 

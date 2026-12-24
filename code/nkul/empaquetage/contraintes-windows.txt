@@ -1,0 +1,11 @@
+# Versions figées pour l'exécutable Windows (24/12).
+#
+# La 17.18.0, construite avec les dernières versions, plantait au démarrage
+# chez l'utilisateur : violation d'accès dans la création de QApplication
+# (PyQt5 5.15.12 et ses binaires Qt récents, Windows 11 26300), et qasync 0.29
+# ne fournit plus la boucle par sélecteur sous Windows. On revient à
+# l'ensemble qui fonctionnait en 17.17.3.
+PyQt5==5.15.11
+PyQt5-Qt5==5.15.2
+qasync==0.28.0
+av==19.0.2

@@ -183,6 +183,20 @@ def _annoncer_interruption(fenetre, infos: dict) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(infos["plantages"]).parent)))
 
 
+def _boucle_selecteur():
+    """
+    La classe de boucle Qt par sélecteur. qasync 0.29 ne la définit plus sous
+    Windows (seul le proactor IOCP y reste) : l'exécutable publié s'arrêtait
+    alors au démarrage, sans rien afficher (24/12). On la recompose à partir
+    des mêmes briques, qui, elles, n'ont rien de propre à Unix.
+    """
+    classe = getattr(qasync, "QSelectorEventLoop", None)
+    if classe is not None:
+        return classe
+    from qasync._unix import _SelectorEventLoop
+    return type("QSelectorEventLoop", (qasync._QEventLoop, _SelectorEventLoop), {})
+
+
 def run_gui(config, data_dir: Path, attendre_fermeture: bool = False) -> int:
     """
     Lance l'interface graphique. Retourne un code de sortie de processus.
@@ -267,7 +281,7 @@ def run_gui(config, data_dir: Path, attendre_fermeture: bool = False) -> int:
     # `QSelectorEventLoop` traite les sockets par rappels, sans tâche
     # intermédiaire : la collision devient impossible. C'est aussi, sur les
     # autres systèmes, la boucle que qasync emploie déjà par défaut.
-    loop = qasync.QSelectorEventLoop(app)
+    loop = _boucle_selecteur()(app)
     asyncio.set_event_loop(loop)
 
     data_dir = Path(data_dir).resolve()

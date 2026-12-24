@@ -22,7 +22,7 @@ opuslib>=3.0             # repli pour Opus si PyAV manque (sous Windows, exige o
 PyQt5>=5.15.0            # interface graphique
 pypdfium2>=4.0           # lecteur intégré : PDF rendus en image (moteur PDFium de Chrome)
 pyspellchecker>=0.8      # correcteur d'orthographe hors ligne (français, anglais…)
-qasync>=0.24.0           # fusion des boucles Qt et asyncio
+qasync>=0.24.0,<0.30     # fusion des boucles Qt et asyncio (0.29 : boucle recomposée sous Windows)
 
 # Matériel facultatif — à installer seulement si vous en avez l'usage :
 #   pip install meshtastic      radio LoRa Meshtastic branchée en USB (17.15)

@@ -9,5 +9,5 @@ C'est exactement ce que fait ce logiciel : des messages relayés de nœud en nœ
 déchiffrables par les seuls détenteurs des clés.
 """
 
-__version__ = "17.18.0"
+__version__ = "17.18.1"
 __protocol__ = 2

@@ -38,7 +38,7 @@ jobs:
       - name: Bibliothèques de NKUL et PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt -c empaquetage/contraintes-windows.txt
           pip install meshtastic pyinstaller
 
       - name: Version

@@ -347,6 +347,22 @@ passent toujours.
 **Absence** — au démarrage, un relevé dit ce qui est arrivé pendant que NKUL
 était fermé : messages reçus, appels manqués.
 
+## Correctif 17.18.1 — l'exécutable Windows ne s'ouvrait plus (24/12)
+
+La 17.18.0 publiée se fermait aussitôt lancée, sans rien afficher. Deux causes,
+relevées dans `nkul-plantages.log` et par un essai de démarrage réel sur
+GitHub (`.github/workflows/essai-exe-windows.yml`) :
+
+* **PyQt5 5.15.12** et ses binaires Qt récents : violation d'accès dès la
+  création de `QApplication` sur Windows 11 ;
+* **qasync 0.29** ne définit plus `QSelectorEventLoop` sous Windows.
+
+L'exécutable est de nouveau construit avec l'ensemble qui fonctionnait en
+17.17.3 (`empaquetage/contraintes-windows.txt` : PyQt5 5.15.11, Qt 5.15.2,
+qasync 0.28.0, av 19.0.2), et l'interface recompose la boucle par sélecteur si
+qasync ne la fournit pas (`_boucle_selecteur`). Test :
+`test_boucle_par_selecteur_sans_qasync_ancien`.
+
 ## Relais de la maison 17.18 — se joindre par Internet sans serveur loué (24/12)
 
 **Le constat.** Deux nœuds se parlent sur le même Wi-Fi, plus du tout dès que
