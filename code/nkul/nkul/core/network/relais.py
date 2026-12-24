@@ -295,7 +295,14 @@ class ServeurRelais:
             if nouveau:
                 self.stats["inscriptions"] += 1
                 self.noyau.noter_acces("inscription au relais", pair_id, retour)
-            await self._repondre(pair_id, retour, canal, {"op": "inscrit", "ttl": DUREE_INSCRIPTION_S})
+            reponse = {"op": "inscrit", "ttl": DUREE_INSCRIPTION_S}
+            publique = adresse_internet_noeud(self.noyau)
+            if publique:
+                # 17.18 : l'adresse où l'on nous joint depuis Internet. Le client
+                # s'en sert pour son adresse cachée — celle par laquelle il s'est
+                # inscrit est souvent locale, inutile hors de la maison.
+                reponse["pub"] = publique
+            await self._repondre(pair_id, retour, canal, reponse)
             return
         if op == "quitter":
             self.inscrits.pop(pair_id, None)
@@ -384,12 +391,16 @@ class ClientRelais:
         self.depuis = 0.0
         self.valable_jusqua = 0.0                          # fin de validité chez le relais
         self._essai: str | None = None                     # relais sollicité en ce moment
+        self.publique: str | None = None                   # adresse Internet du relais (17.18)
 
     @property
     def adresse(self) -> str | None:
         if not (self.inscrit and self.relais):
             return None
-        return adresse_relais(self.relais[0], self.relais[1], self.noyau.identity.peer_id)
+        # L'adresse Internet du relais, s'il en a une : c'est elle que nos
+        # correspondants hors de notre réseau local peuvent joindre.
+        return adresse_relais(self.relais[0], self.publique or self.relais[1],
+                              self.noyau.identity.peer_id)
 
     def candidats(self) -> list[tuple[str, str]]:
         """Relais à essayer, par ordre de préférence : serveurs choisis, puis proches vérifiés."""
@@ -398,22 +409,30 @@ class ClientRelais:
             if isinstance(texte, str) and "@" in texte:
                 ident, _, endpoint = texte.partition("@")
                 if len(ident) == 64 and ":" in endpoint:
+                    pair = self.noyau.registry.get(ident)
+                    if pair is not None and pair.adresse_internet and pair.adresse_internet != endpoint:
+                        # Le relais nous a dit sa nouvelle adresse (box redémarrée) :
+                        # elle passe avant celle, peut-être périmée, des réglages.
+                        retenus.append((ident, pair.adresse_internet))
                     retenus.append((ident, endpoint))
         if self.noyau.config.get("relais.proches", True):
             proches = [p for p in self.noyau.registry.all()
-                       if p.authenticated and not p.blocked and p.endpoint
-                       and not est_cachee(p.endpoint)
+                       if p.authenticated and not p.blocked
+                       and ((p.endpoint and not est_cachee(p.endpoint)) or p.adresse_internet)
                        and self.noyau._version_au_moins(p, "17.7")]
-            proches.sort(key=lambda p: (not p.trusted, -(p.last_seen or 0)))
-            retenus += [(p.peer_id, p.endpoint) for p in proches]
+            # Un proche qui a annoncé une adresse Internet est un vrai relais :
+            # il passe devant ceux qu'on ne joint que sur le réseau local.
+            proches.sort(key=lambda p: (not p.adresse_internet, not p.trusted, -(p.last_seen or 0)))
+            for p in proches:
+                retenus += [(p.peer_id, a) for a in adresses_pour(p)]
         maintenant = time.monotonic()
         vus, resultat = set(), []
         for ident, endpoint in retenus:
-            if ident in vus or ident == self.noyau.identity.peer_id:
+            if (ident, endpoint) in vus or ident == self.noyau.identity.peer_id:
                 continue
             if maintenant - self.essais.get(ident, -1e9) < 120:
                 continue
-            vus.add(ident)
+            vus.add((ident, endpoint))
             resultat.append((ident, endpoint))
         return resultat
 
@@ -434,8 +453,8 @@ class ClientRelais:
                 if await self._inscrire_aupres(*self.relais, delai_s):
                     return True
             for ident, endpoint in self.candidats():
-                if ident == self.relais[0]:
-                    continue
+                if (ident, endpoint) == self.relais:
+                    continue                            # même relais, autre adresse : essayée (17.18)
                 if await self._inscrire_aupres(ident, endpoint, delai_s):
                     return True                         # relais remplacé sans passer par « visible »
                 self.essais[ident] = time.monotonic()
@@ -469,6 +488,15 @@ class ClientRelais:
             return False
         if not (self.inscrit and self.relais and self.relais[0] == ident):
             self.depuis = time.time()
+        publique = adresse_publique_valide(reponse.get("pub"))
+        self.publique = publique
+        if publique:
+            pair = self.noyau.registry.get(ident)
+            if pair is not None and pair.adresse_internet != publique:
+                pair.adresse_internet = publique
+                memoriser = getattr(self.noyau, "memoriser_adresse_internet", None)
+                if memoriser is not None:
+                    memoriser(pair)
         self.relais = (ident, endpoint)
         self.inscrit = True
         self.valable_jusqua = time.monotonic() + DUREE_INSCRIPTION_S - 10
@@ -524,6 +552,43 @@ def lire_udp(texte) -> tuple[str, int] | None:
     if not port.isdigit() or not 1 <= int(port) <= 65535:
         return None
     return hote.strip("[]"), int(port)
+
+
+def adresse_publique_valide(texte) -> str | None:
+    """« hôte:port » joignable depuis Internet (ni privé, ni caché), ou None."""
+    if not isinstance(texte, str) or len(texte) > 80 or est_cachee(texte) or est_proche(texte):
+        return None
+    if lire_udp(texte) is None or adresse_privee(texte):
+        return None
+    import ipaddress
+    with contextlib.suppress(ValueError):
+        if not ipaddress.ip_address(texte.rsplit(":", 1)[0].strip("[]")).is_global:
+            return None                      # 100.64/10 (CGNAT), réservées… : non routables
+    return texte
+
+
+def adresse_internet_noeud(noyau) -> str | None:
+    """
+    Adresse où l'on joint CE nœud depuis Internet (17.18) : son nom fixe
+    (DynDNS) s'il en a un, sinon l'adresse publique de la box — seulement si
+    le port y est réellement ouvert. None derrière un CGNAT ou un port fermé.
+    """
+    config = getattr(noyau, "config", None)
+    transport = getattr(noyau, "transport", None)
+    port = getattr(transport, "port", None)
+    nom = str(config.get("relais.nom_public", "") or "").strip() if config else ""
+    if nom and port:
+        return adresse_publique_valide(nom if ":" in nom else f"{nom}:{port}")
+    return adresse_publique_valide(getattr(noyau, "adresse_publique", None))
+
+
+def adresses_pour(pair) -> list[str]:
+    """Adresses d'un pair pour l'atteindre comme relais : la locale si l'on y est, puis l'Internet."""
+    from .discovery import adresses_locales
+    from .transport import ordonner_adresses
+    adresses = [a for a in (pair.endpoint, pair.adresse_internet)
+                if a and not est_cachee(a)]
+    return ordonner_adresses(list(dict.fromkeys(adresses)), adresses_locales())
 
 
 def encoder(corps: dict) -> bytes:
@@ -614,8 +679,28 @@ class TransportRelaye:
                 and (noyau.config.get("relais.pour_reseau_local", False) or not adresse_privee(endpoint))):
             return await noyau.envoyer_au_relais({"op": "vers", "adr": endpoint, "d": data})
         if canal is None:
-            return await self.interne.send(endpoint, data)
-        return await self.interne.send(endpoint, data, canal)
+            ok = await self.interne.send(endpoint, data)
+        else:
+            ok = await self.interne.send(endpoint, data, canal)
+        if ok:
+            return True
+        # 17.18 : l'adresse connue de ce pair est souvent celle du réseau local
+        # où on l'a rencontré (192.168…). Hors de ce réseau, elle ne mène nulle
+        # part : on essaie son adresse Internet, s'il en a annoncé une.
+        repli = self._adresse_internet_de(endpoint)
+        if repli:
+            return await self.send(repli, data)
+        return False
+
+    def _adresse_internet_de(self, endpoint: str) -> str | None:
+        registre = getattr(self.noyau, "registry", None)
+        if registre is None:
+            return None
+        for pair in registre.all():
+            if pair.endpoint == endpoint and pair.adresse_internet \
+                    and pair.adresse_internet != endpoint and not pair.blocked:
+                return pair.adresse_internet
+        return None
 
     def is_connected(self, endpoint: str) -> bool:
         if est_proche(endpoint) and not endpoint.startswith("maille://"):

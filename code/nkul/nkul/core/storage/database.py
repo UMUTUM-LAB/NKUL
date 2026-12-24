@@ -173,6 +173,7 @@ MIGRATIONS = (
     ("peers", "ephemere_s", "INTEGER NOT NULL DEFAULT 0"),     # messages éphémères (17.5)
     ("peers", "categorie", "TEXT NOT NULL DEFAULT ''"),        # Famille, Travail… (17.5)
     ("peers", "nom_annonce", "TEXT NOT NULL DEFAULT ''"),      # nom du salut Bluetooth (17.9)
+    ("peers", "adresse_internet", "TEXT NOT NULL DEFAULT ''"), # repli hors du réseau local (17.18)
     ("messages", "lu_par_pair", "INTEGER NOT NULL DEFAULT 0"), # accusé de lecture reçu
     ("messages", "expire_a", "INTEGER NOT NULL DEFAULT 0"),    # 0 : jamais
     ("messages", "nature", "TEXT NOT NULL DEFAULT ''"),        # vocal, video, repondeur

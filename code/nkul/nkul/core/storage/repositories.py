@@ -272,6 +272,10 @@ class PeerRepository:
     def set_nom_annonce(self, peer_id: str, nom: str) -> None:
         self.db.execute("UPDATE peers SET nom_annonce = ? WHERE peer_id = ?", (nom[:40], peer_id))
 
+    def set_adresse_internet(self, peer_id: str, adresse: str) -> None:
+        self.db.execute("UPDATE peers SET adresse_internet = ? WHERE peer_id = ?",
+                        (adresse[:80], peer_id))
+
     def set_categorie(self, peer_id: str, categorie: str) -> None:
         self.db.execute("UPDATE peers SET categorie = ? WHERE peer_id = ?", (categorie.strip()[:40], peer_id))
 

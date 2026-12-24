@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import json
 import shlex
 import os
@@ -1728,6 +1729,63 @@ def anonymat() -> str:
 @_protege
 def anonymat_regler(actif: bool) -> str:
     return commande("/anon on" if actif else "/anon off")
+
+
+# ============================================================ relais Internet
+
+@_protege
+def relais_etat() -> str:
+    """
+    Où en est-on pour être joint par Internet (17.18) : inscrit chez quel relais,
+    à quelle adresse, et la liste « Vos relais ».
+    """
+    k = _noyau()
+    etat = _dans_boucle(k.etat_relais)
+    client = k.client_relais
+    adresse = client.adresse or ""
+    from nkul.core.network.relais import adresse_publique_valide, lire_adresse
+    cible = lire_adresse(adresse)
+    # Joignable depuis Internet : le relais est désigné par une adresse publique.
+    hors_maison = bool(cible and adresse_publique_valide(cible[1]))
+    return _ok(inscrit=bool(etat.get("cachee")), relais=etat.get("relais") or "",
+               relais_id=etat.get("relais_id") or "", adresse=adresse,
+               internet=bool(etat.get("cachee")) and hors_maison,
+               serveurs=list(k.config.get("relais.serveurs", []) or []),
+               demande=bool(etat.get("demande")))
+
+
+@_protege
+def ajouter_relais(texte: str) -> str:
+    """Carte relais scannée ou collée (« nkul-relais:id@adresse:port ») → en tête de « Vos relais »."""
+    k = _noyau()
+    try:
+        entree = _dans_boucle(k.ajouter_relais, texte)
+    except ValueError as erreur:
+        return _err(str(erreur))
+    k.config.set("relais.adresse_cachee", True)
+    with contextlib.suppress(Exception):
+        k.config.save()
+    return _ok(entree=entree)
+
+
+@_protege
+def retirer_relais(entree: str) -> str:
+    k = _noyau()
+    serveurs = [e for e in (k.config.get("relais.serveurs", []) or []) if e != entree]
+    k.config.set("relais.serveurs", serveurs)
+    with contextlib.suppress(Exception):
+        k.config.save()
+    return _ok(serveurs=serveurs)
+
+
+@_protege
+def tester_relais(texte: str = "") -> str:
+    """Essai d'inscription depuis le réseau actuel — à faire en données mobiles."""
+    k = _noyau()
+    rapport = dict(_executer(k.tester_relais(texte or None), 20))
+    if not rapport.pop("ok", False):
+        return _err(rapport.pop("raison", "Relais injoignable."), **rapport)
+    return _ok(**rapport)
 
 
 # ============================================================== réseau local

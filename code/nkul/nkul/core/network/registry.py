@@ -40,6 +40,11 @@ class Peer:
     ephemere_s: int = 0              # durée de vie des messages envoyés (0 : permanents)
     categorie: str = ""              # Famille, Travail, Amis… (rangement de la liste)
     nom_annonce: str = ""            # nom que le pair s'est donné (salut signé) — non vérifié
+    # Adresse Internet (17.18) : celle où ce pair se joint hors de notre réseau
+    # local — sa box a un port ouvert, ou il a un nom fixe. Apprise de sa carte,
+    # de ses sondes signées ou de son relais ; elle sert de repli quand
+    # l'adresse principale (souvent locale, 192.168…) ne mène plus nulle part.
+    adresse_internet: str = ""
 
     @property
     def short(self) -> str:

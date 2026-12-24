@@ -379,6 +379,18 @@ def _eprouver_outils(pont, j, bk, beta, beta_id, base, totem) -> str:
     verifier("anonymat", "actif" in (j(pont.anonymat()).get("anonymat") or {}))
     verifier("reseau_local", j(pont.reseau_local()).get("ok"))
 
+    # Relais Internet (17.18) : carte relais, état, test d'un relais injoignable
+    verifier("relais_etat", j(pont.relais_etat()).get("ok"))
+    verifier("carte_relais_refusee", not j(pont.ajouter_relais("n'importe quoi")).get("ok"))
+    faux = "nkul-relais:" + "ab" * 32 + "@127.0.0.1:9"
+    r = j(pont.ajouter_relais(faux))
+    verifier("carte_relais", r.get("ok") and r.get("entree") in j(pont.relais_etat()).get("serveurs", []),
+             r.get("erreur"))
+    r = j(pont.tester_relais(r.get("entree") or ""))
+    verifier("relais_injoignable", not r.get("ok") and r.get("etape") == "connexion", r)
+    j(pont.retirer_relais("ab" * 32 + "@127.0.0.1:9"))
+    verifier("relais_retire", not j(pont.relais_etat()).get("serveurs"))
+
     if echecs:
         return "échec : " + " ; ".join(echecs) + f"  (réussis : {len(notes)})"
     return f"ok ({len(notes)} vérifications : " + ", ".join(notes) + ")"

@@ -19,8 +19,8 @@ def _enregistrer(ctx) -> None:
 
 class RelaisCommand(Command):
     name, aliases = "/relais", ("/adresse-cachee",)
-    usage = ("/relais [etat | oui | non | serveur <id@hôte:port> | retirer <id> | "
-             "proches oui|non | servir off|contacts|approuves|tous]")
+    usage = ("/relais [etat | oui | non | serveur <id@hôte:port> | retirer <id> | tester [carte] | "
+             "maison oui|non [nom fixe] | proches oui|non | servir off|contacts|approuves|tous]")
     summary = "Adresse cachée : messages et appels par un relais ; votre IP n'est plus donnée"
     category = "réseau"
     example = "/relais serveur 2f…a9@198.51.100.7:9468"
@@ -39,15 +39,26 @@ class RelaisCommand(Command):
             k._appliquer_adresse()
         elif action == "serveur":
             if len(args) < 2 or "@" not in args[1]:
-                raise CommandError("Syntaxe : /relais serveur <identifiant>@<hôte:port>")
-            ident = args[1].split("@", 1)[0]
-            if len(ident) != 64:
-                raise CommandError("L'identifiant du relais compte 64 caractères.")
-            serveurs = [s for s in (k.config.get("relais.serveurs", []) or []) if not s.startswith(ident)]
-            k.config.set("relais.serveurs", [args[1]] + serveurs)
+                raise CommandError("Syntaxe : /relais serveur <identifiant>@<hôte:port> (ou la carte nkul-relais:…)")
+            try:
+                k.ajouter_relais(args[1])
+            except ValueError as erreur:
+                raise CommandError(str(erreur)) from None
             _enregistrer(ctx)
-            k.client_relais.essais.pop(ident, None)
             await k.activer_relais()
+        elif action == "tester":
+            rapport = await k.tester_relais(args[1] if len(args) > 1 else None)
+            return ("✓ " if rapport.get("ok") else "✗ ") + rapport.get("raison", "")
+        elif action == "maison":
+            choix = args[1].lower() if len(args) > 1 else ""
+            actif = True if choix in ("oui", "on") else False if choix in ("non", "off") else None
+            nom = args[2] if len(args) > 2 else None
+            etat = await k.relais_maison(actif=actif, nom_public=nom)
+            lignes = [f"  Relais de la maison : {'actif' if etat['actif'] else 'inactif'} — {etat['verdict']}",
+                      f"    {etat['explication']}"]
+            if etat.get("carte"):
+                lignes.append(f"    carte relais : nkul-relais:{etat['carte']}")
+            return "\n".join(lignes)
         elif action == "retirer":
             if len(args) < 2:
                 raise CommandError("Syntaxe : /relais retirer <identifiant>")

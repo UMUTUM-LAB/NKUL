@@ -487,6 +487,7 @@ class Kernel(ReseauMixin):
             peer.ephemere_s = row["ephemere_s"] if "ephemere_s" in row.keys() else 0
             peer.categorie = row["categorie"] if "categorie" in row.keys() else ""
             peer.nom_annonce = row["nom_annonce"] if "nom_annonce" in row.keys() else ""
+            peer.adresse_internet = (row["adresse_internet"] or "") if "adresse_internet" in row.keys() else ""
             # Un correspondant à la corbeille est muet : ce qu'il enverrait
             # recréerait des données qu'on s'apprête à effacer.
             if peer.blocked or peer.etat == "corbeille":
@@ -1745,11 +1746,18 @@ class Kernel(ReseauMixin):
             await self._sur_resynchro(peer, msg)
 
         elif kind is MessageType.PING:
+            self._lire_adresse_internet(peer, msg.payload)
+            try:
+                corps = cbor2.loads(msg.payload)
+                corps = {"t": corps.get("t", 0)} if isinstance(corps, dict) else {}
+            except Exception:
+                corps = {}
             pong = Message.create(self.identity.peer_id, peer.peer_id,
-                                  msg.payload, MessageType.PONG)
+                                  self._corps_sonde(corps), MessageType.PONG)
             await self._reply(peer, pong)
 
         elif kind is MessageType.PONG:
+            self._lire_adresse_internet(peer, msg.payload)
             try:
                 sent_at = cbor2.loads(msg.payload).get("t", 0)
                 peer.latency_ms = max(0.0, (time.time() - sent_at) * 1000)
@@ -1988,13 +1996,16 @@ class Kernel(ReseauMixin):
         principale = adresses[0] if adresses else None
         pair = self.registry.add(carte.peer_id, endpoint=principale,
                                  onion_address=carte.onion, source=source)
+        if carte.endpoint_public:
+            self.noter_adresse_internet(pair, carte.endpoint_public)
         if principale and len(adresses) > 1 and self.transport:
             self.transport.ajouter_alternatives(principale, adresses[1:])
         return pair
 
     def adresse_publique_a_partager(self) -> str | None:
         """Adresse Internet à inscrire sur la carte — seulement si joignable."""
-        return self.adresse_publique
+        from ..network.relais import adresse_internet_noeud
+        return adresse_internet_noeud(self)
 
     def adresse_a_partager(self) -> str | None:
         """
@@ -2099,7 +2110,7 @@ class Kernel(ReseauMixin):
         envoyees = 0
         for peer in cibles:
             msg = Message.create(self.identity.peer_id, peer.peer_id,
-                                 cbor2.dumps({"t": time.time()}, canonical=True),
+                                 self._corps_sonde({"t": time.time()}),
                                  MessageType.PING, ttl=120)
             await self.security.preparer(msg, self.identity.signing_key)
             try:
@@ -2111,6 +2122,30 @@ class Kernel(ReseauMixin):
         if envoyees:
             self.bus.emit("peers.probed", count=envoyees)
         return envoyees
+
+    def _corps_sonde(self, corps: dict) -> bytes:
+        """
+        Corps d'une sonde de présence (PING / PONG). 17.18 : un nœud joignable
+        depuis Internet y joint son adresse Internet — ses correspondants la
+        gardent pour le retrouver, ou s'en servir de relais, hors du réseau
+        local où ils l'ont rencontré.
+        """
+        from ..network.relais import adresse_internet_noeud
+        adresse = adresse_internet_noeud(self)
+        if adresse:
+            # « aid » : à qui est cette adresse. Un nœud antérieur à 17.18 renvoie
+            # le corps de la sonde tel quel dans son PONG — sans ce marqueur, on
+            # prendrait notre propre adresse pour la sienne.
+            corps = {**corps, "ai": adresse, "aid": self.identity.peer_id[:16]}
+        return cbor2.dumps(corps, canonical=True)
+
+    def _lire_adresse_internet(self, peer, charge: bytes) -> None:
+        with contextlib.suppress(Exception):
+            corps = cbor2.loads(charge)
+            if isinstance(corps, dict) and corps.get("ai") \
+                    and corps.get("aid") == peer.peer_id[:16]:
+                if self.noter_adresse_internet(peer, corps["ai"]):
+                    self.bus.emit("peer.adresse_internet", peer=peer, adresse=peer.adresse_internet)
 
     def _sonde_radio_permise(self, peer) -> bool:
         """
@@ -2586,6 +2621,9 @@ class Kernel(ReseauMixin):
             return
         with contextlib.suppress(Exception):
             await self.ouvrir_ports_box()
+        if self.config.get("relais.maison", False):
+            with contextlib.suppress(Exception):
+                await self._ouvrir_relais_maison()
         while self.running:
             await asyncio.sleep(60)
             if self.ports_box is not None and self.ports_box.redirections:

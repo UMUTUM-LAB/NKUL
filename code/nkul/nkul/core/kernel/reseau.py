@@ -83,7 +83,37 @@ class ReseauMixin:
         le_notre = bool(client.inscrit and client.relais and client.relais[0] == relais_id)
         brut = self._message_relais(relais_id, corps, allegee=le_notre)
         interne = getattr(self.transport, "interne", self.transport)
-        return await interne.send(relais_endpoint, brut)  # direct : seul le relais nous voit
+        if await interne.send(relais_endpoint, brut):     # direct : seul le relais nous voit
+            return True
+        # 17.18 : l'adresse d'un relais change (réseau local ↔ Internet, box
+        # redémarrée). On essaie les autres adresses qu'on lui connaît.
+        pair = self.registry.get(relais_id)
+        if pair is None:
+            return False
+        from ..network.relais import adresses_pour
+        for autre in adresses_pour(pair):
+            if autre != relais_endpoint and await interne.send(autre, brut):
+                return True
+        return False
+
+    def memoriser_adresse_internet(self, pair) -> None:
+        """Garde l'adresse Internet d'un pair (base comprise) : elle survit au redémarrage."""
+        with contextlib.suppress(Exception):
+            if self.peers_repo is not None:
+                self.peers_repo.set_adresse_internet(pair.peer_id, pair.adresse_internet or "")
+
+    def noter_adresse_internet(self, pair, texte) -> bool:
+        """
+        Adresse Internet annoncée par un pair dans une trame SIGNÉE (sonde,
+        carte, réponse de relais). Retourne True si elle est nouvelle.
+        """
+        from ..network.relais import adresse_publique_valide
+        adresse = adresse_publique_valide(texte)
+        if pair is None or not adresse or adresse == pair.adresse_internet:
+            return False
+        pair.adresse_internet = adresse
+        self.memoriser_adresse_internet(pair)
+        return True
 
     async def _sur_relais(self, emetteur: str, msg, retour: str | None, canal: str | None) -> None:
         try:
@@ -157,6 +187,175 @@ class ReseauMixin:
             "depuis": client.depuis if client.inscrit else 0,
             "serveur": self.serveur_relais.etat(),
         }
+
+    # ======================================================= relais de la maison
+
+    VERDICTS_RELAIS_MAISON = {
+        "pret": "Ce PC est joignable depuis Internet : il peut servir de relais à vos contacts.",
+        "cgnat": ("Votre box n'a pas de véritable adresse publique : l'opérateur la partage "
+                  "entre plusieurs abonnés (CGNAT). Rien ne peut entrer depuis Internet. "
+                  "Demandez une adresse IP publique (ou « fixe ») à votre fournisseur, ou "
+                  "installez le relais chez un proche qui en a une."),
+        "double": ("Un second équipement traduit les adresses entre votre box et Internet "
+                   "(double NAT : routeur derrière la box, ou opérateur). Ouvrez le port sur "
+                   "chaque équipement, ou passez la box en mode « bridge »."),
+        "fermé": ("La box n'a pas accepté d'ouvrir le port automatiquement (UPnP absent ou "
+                  "désactivé). Activez l'UPnP dans l'interface de la box, ou créez à la main "
+                  "une redirection du port {port} (TCP et UDP) vers ce PC, puis indiquez "
+                  "ci-dessous l'adresse publique ou le nom fixe (DynDNS)."),
+        "désactivé": "L'ouverture automatique du port est désactivée dans les réglages.",
+    }
+
+    async def relais_maison(self, actif: bool | None = None, nom_public: str | None = None) -> dict:
+        """
+        « Ce PC sert de relais Internet » (17.18).
+
+        Le relais doit être joignable depuis Internet : on ouvre le port de la
+        box (TCP pour les messages, UDP pour l'annuaire et les appels), on cesse
+        de se cacher derrière un autre relais (un relais se joint en direct) et
+        l'on sert ses contacts. Retourne le verdict — prêt, CGNAT, double NAT,
+        port fermé — et la « carte relais » à donner à ses appareils.
+        """
+        if nom_public is not None:
+            self.config.set("relais.nom_public", nom_public.strip()[:80])
+        if actif is not None:
+            self.config.set("relais.maison", bool(actif))
+            if actif:
+                self.config.set("network.ouverture_auto_port", True)
+                self.config.set("relais.adresse_cachee", False)
+                if self.config.get("relais.servir", "contacts") == "off":
+                    self.config.set("relais.servir", "contacts")
+                if not int(self.config.get("relais.port_udp", 0) or 0) and self.transport:
+                    # Port fixe pour le passage des appels : il faut pouvoir l'ouvrir sur la box.
+                    self.config.set("relais.port_udp", int(self.transport.port) + 3)
+        with contextlib.suppress(Exception):
+            self.config.save()
+        if self.config.get("relais.maison", False):
+            with contextlib.suppress(Exception):
+                await self._ouvrir_relais_maison()
+            if self.client_relais.inscrit and not self.config.get("relais.adresse_cachee", True):
+                with contextlib.suppress(Exception):
+                    await self.envoyer_au_relais({"op": "quitter"})
+                self.client_relais.inscrit = False
+                self._appliquer_adresse()
+        return self.etat_relais_maison()
+
+    async def _ouvrir_relais_maison(self) -> None:
+        if not self._ouverture_box_voulue():
+            return
+        await self.ouvrir_ports_box()
+        port_udp = int(self.config.get("relais.port_udp", 0) or 0)
+        serveur = self.serveur_relais
+        if port_udp:
+            with contextlib.suppress(OSError):
+                await serveur.demarrer_udp(self.config.get("network.transport_host", "0.0.0.0"),
+                                           port_udp)
+        if serveur.passage is not None and self.ports_box is not None and self.ports_box.redirections:
+            from ...services.port_mapping import PortMappingError
+            with contextlib.suppress(PortMappingError, OSError):
+                await self.ports_box.ouvrir(serveur.passage.port, "UDP")
+
+    def carte_relais(self) -> str | None:
+        """« identifiant@adresse:port » — à saisir ou scanner dans « Vos relais »."""
+        from ..network.relais import adresse_internet_noeud
+        adresse = adresse_internet_noeud(self)
+        if not adresse or self.identity is None:
+            return None
+        return f"{self.identity.peer_id}@{adresse}"
+
+    def etat_relais_maison(self) -> dict:
+        from ..network.relais import adresse_internet_noeud
+        box = dict(getattr(self, "etat_box", None) or {})
+        etat_box = box.get("etat", "fermé")
+        adresse = adresse_internet_noeud(self)
+        if adresse:
+            verdict = "pret"
+        elif etat_box in ("cgnat", "double", "désactivé"):
+            verdict = etat_box
+        else:
+            verdict = "fermé"
+        port = getattr(self.transport, "port", 0) if self.transport else 0
+        return {
+            "actif": bool(self.config.get("relais.maison", False)),
+            "verdict": verdict,
+            "explication": self.VERDICTS_RELAIS_MAISON.get(verdict, "").format(port=port),
+            "adresse": adresse,
+            "carte": self.carte_relais(),
+            "nom_public": self.config.get("relais.nom_public", "") or "",
+            "box": box,
+            "ip_publique": self.public_ip,
+            "port": port,
+            "port_udp": self.serveur_relais.passage.port if self.serveur_relais.passage else
+                        int(self.config.get("relais.port_udp", 0) or 0),
+            "politique": self.serveur_relais.politique,
+            "inscrits": len(self.serveur_relais.etat().get("inscrits", [])),
+        }
+
+    def ajouter_relais(self, texte: str) -> str:
+        """Ajoute « identifiant@hôte:port » à « Vos relais » (en tête). Retourne l'entrée retenue."""
+        from ..network.relais import lire_udp
+        texte = (texte or "").strip()
+        if texte.lower().startswith("nkul-relais:"):
+            texte = texte.split(":", 1)[1].strip()
+        ident, _, endpoint = texte.partition("@")
+        ident = ident.strip().lower()
+        endpoint = endpoint.strip()
+        if len(ident) != 64 or any(c not in "0123456789abcdef" for c in ident) \
+                or lire_udp(endpoint) is None:
+            raise ValueError("Carte relais illisible : attendu « identifiant@adresse:port ».")
+        entree = f"{ident}@{endpoint}"
+        serveurs = [e for e in (self.config.get("relais.serveurs", []) or [])
+                    if isinstance(e, str) and not e.startswith(ident + "@")]
+        self.config.set("relais.serveurs", [entree] + serveurs)
+        self.client_relais.essais.pop(ident, None)
+        with contextlib.suppress(Exception):
+            self.config.save()
+        return entree
+
+    async def tester_relais(self, texte: str | None = None, delai_s: float = 6.0) -> dict:
+        """
+        Essaie, depuis le réseau où l'on est EN CE MOMENT, de s'inscrire auprès
+        d'un relais (le premier de « Vos relais » par défaut). À faire en
+        données mobiles : c'est le seul moyen de prouver que le relais de la
+        maison est joignable depuis Internet.
+        """
+        import time as _t
+        from ..network.relais import lire_udp
+        if texte:
+            entree = texte.strip()
+        else:
+            serveurs = self.config.get("relais.serveurs", []) or []
+            if not serveurs:
+                return {"ok": False, "raison": "Aucun relais dans vos réglages."}
+            entree = serveurs[0]
+        ident, _, endpoint = entree.partition("@")
+        hote_port = lire_udp(endpoint)
+        if len(ident) != 64 or hote_port is None:
+            return {"ok": False, "raison": "Carte relais illisible."}
+        debut = _t.monotonic()
+        try:
+            _l, ecrivain = await asyncio.wait_for(asyncio.open_connection(*hote_port), 5.0)
+            ecrivain.close()
+        except asyncio.TimeoutError:
+            return {"ok": False, "etape": "connexion",
+                    "raison": f"{endpoint} ne répond pas : port fermé sur la box, PC éteint, "
+                              "ou box en CGNAT."}
+        except OSError as erreur:
+            return {"ok": False, "etape": "connexion",
+                    "raison": f"{endpoint} refuse la connexion ({erreur.strerror or erreur})."}
+        client = self.client_relais
+        ok = await client._inscrire_aupres(ident, endpoint, delai_s) if not (
+            client.inscrit and client.relais and client.relais[0] == ident) else True
+        duree = round((_t.monotonic() - debut) * 1000)
+        if not ok:
+            return {"ok": False, "etape": "inscription", "duree_ms": duree,
+                    "raison": "Le relais répond, mais n'a pas accepté l'inscription : sur le "
+                              "PC relais, ce téléphone doit être un contact authentifié "
+                              "(ou le relais doit servir « à tout le monde »)."}
+        self._appliquer_adresse()
+        self.bus.emit("relais.etat", etat=self.etat_relais())
+        return {"ok": True, "duree_ms": duree, "adresse": client.adresse,
+                "raison": "Relais joignable depuis ce réseau : inscription acceptée."}
 
     async def _veiller_relais(self) -> None:
         """Inscription tenue à jour ; changement de relais si le nôtre se tait."""

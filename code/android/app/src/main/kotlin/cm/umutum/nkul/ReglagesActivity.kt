@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 class ReglagesActivity : EcranNkul() {
     private lateinit var racine: LinearLayout
     private lateinit var etatRelais: android.widget.TextView
+    private lateinit var listeRelais: android.widget.TextView
     private lateinit var etatListe: android.widget.TextView
     private lateinit var etatBt: android.widget.TextView
     private lateinit var etatLora: android.widget.TextView
@@ -43,19 +44,24 @@ class ReglagesActivity : EcranNkul() {
         ))
 
         etatRelais = sousTitre("…")
-        val serveur = champ("id@hôte:port du relais", mono = true)
+        listeRelais = sousTitre("")
+        val serveur = champ("nkul-relais:… ou id@adresse:port", mono = true)
         racine.ajouter(encadre(
-            titre("Adresse cachée (relais)"),
-            sousTitre("Par un relais, votre adresse IP n'est plus donnée à vos correspondants. " +
-                "Le relais ne lit rien : les messages restent chiffrés de bout en bout."),
+            titre("Relais Internet"),
+            sousTitre("Hors de votre Wi-Fi (données mobiles, autre réseau), vos correspondants vous " +
+                "joignent par un relais : votre PC à la maison, ou un serveur. Le relais ne lit rien : " +
+                "tout reste chiffré de bout en bout. Il cache aussi votre adresse IP."),
             etatRelais,
-            ligne(8).ajouter(bouton("Activer", principal = false) { console("/relais oui") }, 0, WRAP, 1f)
-                .ajouter(bouton("Désactiver", principal = false) { console("/relais non") }, 0, WRAP, 1f),
+            listeRelais,
+            bouton("Ajouter mon relais (scanner sa carte)") { scannerRelais() },
             serveur,
-            bouton("Ajouter ce relais", principal = false) {
-                val s = serveur.text.toString().trim()
-                if (s.isNotEmpty()) console("/relais serveur $s")
-            }
+            ligne(8).ajouter(bouton("Ajouter", principal = false) {
+                    ajouterRelais(serveur.text.toString().trim()); serveur.setText("")
+                }, 0, WRAP, 1f)
+                .ajouter(bouton("Tester depuis ce réseau", principal = false) { testerRelais() }, 0, WRAP, 1f),
+            sousTitre("Pour un vrai test, passez en données mobiles (Wi-Fi coupé) puis touchez « Tester »."),
+            ligne(8).ajouter(bouton("Activer", principal = false) { console("/relais oui") }, 0, WRAP, 1f)
+                .ajouter(bouton("Désactiver", principal = false) { console("/relais non") }, 0, WRAP, 1f)
         ))
 
         accuses = interrupteur("Envoyer les confirmations de lecture",
@@ -236,7 +242,7 @@ class ReglagesActivity : EcranNkul() {
         Noyau.async("reglage", "ui.orthographe") { r -> correcteur.isChecked = r.opt("valeur") != false }
         majBluetooth()
         majLora()
-        Noyau.async("commande", "/relais etat") { r -> etatRelais.text = if (r.ok()) r.optString("sortie") else r.erreur() }
+        majRelais()
         Noyau.async("reglage", "securite.liste_blanche") { r ->
             etatListe.text = when (r.optString("valeur")) {
                 "contacts" -> "Actuellement : vos correspondants seulement."
@@ -452,8 +458,67 @@ class ReglagesActivity : EcranNkul() {
 
     @Deprecated("API de l'Activity du cadre Android")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val scan = com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (scan != null) {
+            val contenu = scan.contents ?: return
+            if (!contenu.startsWith("nkul-relais:")) { bulle("Ce code QR n'est pas une carte relais NKUL."); return }
+            ajouterRelais(contenu)
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == DEMANDE_BT && resultCode == RESULT_OK) basculerBluetooth()
+    }
+
+    // ------------------------------------------------------------ relais Internet (17.18)
+
+    private fun majRelais() {
+        Noyau.async("relais_etat") { r ->
+            if (!r.ok()) { etatRelais.text = r.erreur(); return@async }
+            etatRelais.text = when {
+                r.optBoolean("internet") -> "✓ " + tr("Joignable par Internet, via") + " " + r.optString("relais")
+                r.optBoolean("inscrit") -> "◐ " + tr("Relais") + " : " + r.optString("relais") + " — " +
+                    tr("seulement sur ce réseau local (le relais n'a pas d'adresse Internet)")
+                !r.optBoolean("demande") -> "○ " + tr("Relais désactivé : hors de votre Wi-Fi, personne ne peut vous joindre.")
+                else -> "✗ " + tr("Aucun relais joint : hors de votre Wi-Fi, personne ne peut vous joindre.")
+            }
+            val serveurs = r.optJSONArray("serveurs")
+            val n = serveurs?.length() ?: 0
+            listeRelais.text = if (n == 0) tr("Vos relais : aucun.") else
+                tr("Vos relais") + " :\n" + (0 until n).joinToString("\n") { i ->
+                    val e = serveurs!!.optString(i)
+                    "• " + e.substringBefore("@").take(12) + "…@" + e.substringAfter("@")
+                }
+        }
+    }
+
+    private fun scannerRelais() {
+        com.google.zxing.integration.android.IntentIntegrator(this)
+            .setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE)
+            .setPrompt(tr("Visez la carte relais affichée sur le PC (Réglages → Relais de la maison)"))
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)
+            .initiateScan()
+    }
+
+    private fun ajouterRelais(texte: String) {
+        if (texte.isBlank()) { bulle("Collez ou scannez d'abord la carte relais."); return }
+        Noyau.async("ajouter_relais", texte) { r ->
+            if (!r.ok()) { bulle(r.erreur()); return@async }
+            bulle("Relais ajouté. Test en cours…")
+            testerRelais()
+        }
+    }
+
+    private fun testerRelais() {
+        etatRelais.text = tr("Test du relais depuis ce réseau…")
+        Noyau.async("tester_relais", "") { r ->
+            val titreTest = if (r.ok()) "Relais joignable" else "Relais injoignable"
+            val texte = if (r.ok()) tr(r.optString("raison")) + " (" + r.optInt("duree_ms") + " ms)"
+                else r.erreur()
+            AlertDialog.Builder(this).setTitle(tr(titreTest)).setMessage(texte)
+                .setPositiveButton("OK", null).show()
+            majRelais()
+        }
     }
 
     private fun choisirListe() {

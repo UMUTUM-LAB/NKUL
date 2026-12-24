@@ -637,6 +637,19 @@ async def scenario(workdir: Path) -> None:
     QApplication.processEvents()
     check(kernel.config.get("node.alias") == "alice", "le nom du nœud est enregistré")
     check(kernel.access.state.autolock_s == 300, "le délai de verrouillage est appliqué")
+    # Relais de la maison (17.18) : verdict, carte relais en code QR
+    reglages._afficher_maison({"verdict": "pret", "actif": True, "explication": "Ce PC est joignable.",
+                               "adresse": "41.202.207.5:7001", "carte": "a" * 64 + "@41.202.207.5:7001",
+                               "box": {"adresse_externe": "41.202.207.5"}, "ip_publique": "41.202.207.5"})
+    QApplication.processEvents()
+    check(reglages.maison_qr.pixmap() is not None and not reglages.maison_qr.pixmap().isNull()
+          and not reglages.maison_copier.isHidden(),
+          "relais de la maison : la carte relais s'affiche en code QR")
+    check(not reglages.adresse_cachee.isChecked(), "un relais de la maison ne se cache pas derrière un autre")
+    reglages._afficher_maison({"verdict": "cgnat", "actif": True, "explication": "CGNAT", "carte": None})
+    QApplication.processEvents()
+    check(reglages.maison_copier.isHidden() and "CGNAT" in reglages.maison_rapport.text(),
+          "relais de la maison : le verdict CGNAT est dit, sans carte")
     shoot(reglages, "14-reglages")
     reglages.close()
 

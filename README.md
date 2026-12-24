@@ -9,7 +9,7 @@ portait les messages d'un village à l'autre, et ces messages n'étaient émis,
 décodés et relayés que par les initiés. C'est la description exacte de ce que
 fait ce logiciel.
 
-Auteur : **Metsiem Éric Gabriel**, Douala.  ·  Version courante : **17.17.3**
+Auteur : **Metsiem Éric Gabriel**, Douala.  ·  Version courante : **17.18.0**
 
 ![Conversation](analyse/imgs/captures/01-conversation.png)
 
@@ -19,7 +19,7 @@ Auteur : **Metsiem Éric Gabriel**, Douala.  ·  Version courante : **17.17.3**
 
 **[NKUL pour Windows 10 et 11 — dernière version](https://github.com/UMUTUM-LAB/NKUL/releases/latest)**
 
-Sur la page de la version : télécharger `NKUL_v17.17.3_Windows.zip`, le
+Sur la page de la version : télécharger `NKUL_v17.18.0_Windows.zip`, le
 décompresser **entier** (clic droit › Extraire tout), lancer `NKUL\NKUL.exe`.
 Le mode d'emploi en PDF est dans le dossier et sur la même page.
 
@@ -87,6 +87,7 @@ python console.py      # interface console
 | **Messages** | Remis même hors ligne, accusés de lecture, vocaux, vidéo, éphémères ; plusieurs fichiers à la fois |
 | **Appels** | Audio et vidéo directs, qualité qui s'adapte ; voix naturelle, seulement amplifiée |
 | **Groupes** | Sans administrateur ; l'appartenance découle d'une clé partagée |
+| **Par Internet** | Relais de la maison : un PC laissé allumé relaie vos téléphones en données mobiles, sans serveur loué ([guide](code/nkul/docs/relais-maison.md)) |
 | **Sans Internet** | Réseau local, maillage Bluetooth, Wi-Fi sans routeur, **radio LoRa avec passerelle automatique** |
 | **Vérification** | Code court de six mots, carte d'identité à code-barres |
 | **Interface** | Graphique (7 thèmes, français / anglais, correcteur d'orthographe) et console de 95 commandes |

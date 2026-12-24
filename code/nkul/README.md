@@ -347,6 +347,67 @@ passent toujours.
 **Absence** — au démarrage, un relevé dit ce qui est arrivé pendant que NKUL
 était fermé : messages reçus, appels manqués.
 
+## Relais de la maison 17.18 — se joindre par Internet sans serveur loué (24/12)
+
+**Le constat.** Deux nœuds se parlent sur le même Wi-Fi, plus du tout dès que
+l'un passe en données mobiles. La taille du réseau n'y est pour rien : chaque
+appareil est derrière une traduction d'adresses (la box, ou l'opérateur
+mobile — *CGNAT*) qui laisse **sortir** les connexions et refuse celles qui
+**entrent**. Deux nœuds dans ce cas ne peuvent pas s'appeler l'un l'autre. Il
+faut un nœud joignable depuis Internet, par lequel chacun passe *en sortie* :
+un relais. Et le téléphone ne connaissait le PC que par son adresse locale
+(192.168…), qui ne mène nulle part hors de la maison.
+
+**Ce PC sert de relais Internet** (Réglages › Réseau › Relais de la maison,
+`kernel.relais_maison()`). Une case et un bouton « Vérifier » :
+
+* ouvre le port de la box (TCP pour les messages, UDP pour l'annuaire et, sur
+  un port fixe, pour le passage des appels) ; le PC cesse de se cacher derrière
+  un autre relais — un relais se joint en direct ; il sert ses contacts ;
+* donne le **verdict** : *prêt* ; *CGNAT* (la box n'a pas de vraie adresse
+  publique — demander une IP publique au fournisseur, ou mettre le relais chez
+  un proche) ; *double NAT* ; *port fermé* (UPnP absent : redirection à la main
+  et adresse ou nom fixe à indiquer) ;
+* affiche la **carte relais** — `nkul-relais:<identifiant>@<adresse>:<port>`,
+  en code QR et en texte.
+
+**Nom fixe (facultatif).** Un nom DynDNS gratuit (`maison.duckdns.org`) suit
+l'adresse de la box quand elle change (coupure de courant, redémarrage).
+
+**L'adresse Internet circule toute seule.** Un nœud joignable joint son
+adresse Internet à ses sondes de présence signées (PING/PONG, clé `ai`, avec
+`aid` pour qu'un nœud plus ancien qui renvoie la sonde telle quelle ne fasse
+pas prendre notre adresse pour la sienne) ; ses correspondants la gardent en
+base (`peers.adresse_internet`). Elle sert :
+
+* de **repli** : un envoi vers l'adresse locale qui échoue est retenté vers
+  l'adresse Internet ;
+* au **choix du relais** : un proche qui a une adresse Internet passe devant
+  les autres ; l'adresse locale d'abord si l'on est sur son réseau, l'Internet
+  sinon ; un relais qui a changé d'adresse est retrouvé sans retoucher les
+  réglages ;
+* à l'**adresse cachée** : le relais renvoie son adresse Internet à
+  l'inscription (`pub`). L'adresse cachée d'un téléphone inscrit depuis le Wi-Fi
+  désigne donc le relais par son adresse Internet, et reste valable dehors.
+
+**Android.** Réglages › Relais Internet : état clair (« ✓ Joignable par
+Internet, via… », « ◐ seulement sur ce réseau local », « ✗ aucun relais
+joint »), **Ajouter mon relais** (scanner la carte du PC), et **Tester depuis
+ce réseau** — à faire en données mobiles : connexion au relais, puis
+inscription, avec la raison précise en cas d'échec (port fermé ou CGNAT ;
+téléphone pas encore contact authentifié du PC).
+
+**Limites.** Le PC doit rester allumé (un vieux portable branché fait un bon
+relais : sa batterie tient pendant les coupures ; un Raspberry Pi avec
+`python relais.py` aussi). Plusieurs relais se secourent : chaque proche
+joignable en est un. Sous CGNAT, aucun relais n'est possible à la maison.
+Détails : [docs/relais-maison.md](docs/relais-maison.md).
+
+Tests : `tests/integration/test_relais_maison.py` (adresse apprise et gardée,
+téléphone hors de la maison inscrit par l'adresse Internet et joint par le
+relais, repli d'un envoi direct, carte et test du relais, inconnu refusé,
+verdicts CGNAT et port fermé).
+
 ## Correctif 17.17.3 — « on dirait un robot » : la voix seulement amplifiée (28/11)
 
 « Pourquoi tu modifies le son au lieu de simplement l'amplifier ? » La

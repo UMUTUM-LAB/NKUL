@@ -14,6 +14,8 @@ travail, politique de relais — portent un avertissement plutôt qu'une simple
 
 from __future__ import annotations
 
+import contextlib
+
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
@@ -276,6 +278,38 @@ class SettingsDialog(QDialog):
                   "Vos proches peuvent cacher leur adresse derrière la vôtre. Leurs appels "
                   "consomment alors votre connexion (jusqu'à 3 Mbit/s par appel vidéo).")
 
+        # --- Relais de la maison (17.18)
+        self.maison = QCheckBox("Ce PC sert de relais Internet à mes appareils et à mes contacts")
+        self.maison.setChecked(bool(self.config.get("relais.maison", False)))
+        page.bloc("Relais de la maison", self.maison,
+                  "Sans serveur loué : ce PC, laissé allumé à la maison, ouvre un port sur la "
+                  "box et relaie vos messages et appels quand vos téléphones sont en données "
+                  "mobiles. Un vieux portable branché convient très bien (sa batterie tient "
+                  "pendant les coupures).")
+        self.nom_public = QLineEdit(str(self.config.get("relais.nom_public", "") or ""))
+        self.nom_public.setPlaceholderText("facultatif : maison.duckdns.org, ou 41.202.x.x:7001")
+        self.nom_public.setMinimumWidth(320)
+        page.bloc("Nom ou adresse fixe", self.nom_public,
+                  "Seulement si la box ne sait pas ouvrir le port toute seule (redirection faite à "
+                  "la main), ou pour un nom DynDNS gratuit qui suit l'adresse de la box quand elle "
+                  "change.")
+        self.maison_verifier = QPushButton("Vérifier que ce PC est joignable depuis Internet")
+        style_button(self.maison_verifier, "default")
+        self.maison_verifier.clicked.connect(self._verifier_maison)
+        page._layout.addWidget(self.maison_verifier)
+        self.maison_rapport = QLabel()
+        self.maison_rapport.setWordWrap(True)
+        self.maison_rapport.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.maison_rapport.setVisible(False)
+        page._layout.addWidget(self.maison_rapport)
+        self.maison_qr = QLabel()
+        self.maison_qr.setVisible(False)
+        page._layout.addWidget(self.maison_qr)
+        self.maison_copier = QPushButton("Copier la carte relais")
+        self.maison_copier.setVisible(False)
+        self.maison_copier.clicked.connect(self._copier_carte_relais)
+        page._layout.addWidget(self.maison_copier)
+
         # --- Sans Internet (17.7)
         from ...core.network.proximite import bluetooth_disponible
         self.bluetooth = QCheckBox("Activer le Bluetooth")
@@ -460,6 +494,66 @@ class SettingsDialog(QDialog):
             self.tor_tester.setEnabled(True)
 
         asyncio.ensure_future(_executer())
+
+    def _verifier_maison(self) -> None:
+        """Ouvre le port, lit le verdict de la box et montre la carte relais à scanner."""
+        import asyncio
+        if not hasattr(self.kernel, "relais_maison"):
+            return
+        self.maison_rapport.setVisible(True)
+        self.maison_rapport.setText("Ouverture du port sur la box et vérification…")
+        self.maison_rapport.setStyleSheet(f"color: {C['slate']};")
+        self.maison_verifier.setEnabled(False)
+        actif = self.maison.isChecked()
+
+        async def _executer() -> None:
+            try:
+                etat = await self.kernel.relais_maison(actif=actif,
+                                                       nom_public=self.nom_public.text())
+            except Exception as erreur:
+                etat = {"verdict": "erreur", "explication": f"Vérification impossible : {erreur}"}
+            self._afficher_maison(etat)
+            self.maison_verifier.setEnabled(True)
+
+        asyncio.ensure_future(_executer())
+
+    def _afficher_maison(self, etat: dict) -> None:
+        lignes = [etat.get("explication", "")]
+        box = etat.get("box") or {}
+        if box.get("adresse_externe") or etat.get("ip_publique"):
+            lignes.append(f"Adresse de la box : {box.get('adresse_externe') or '—'}  ·  "
+                          f"vue d'Internet : {etat.get('ip_publique') or '—'}")
+        if etat.get("adresse"):
+            lignes.append(f"Adresse Internet annoncée : {etat['adresse']}  (appels : UDP "
+                          f"{etat.get('port_udp') or '—'})")
+        if not etat.get("actif"):
+            lignes.append("La case « Ce PC sert de relais » n'est pas cochée : rien n'est servi.")
+        else:
+            lignes.append(f"Appareils inscrits en ce moment : {etat.get('inscrits', 0)}")
+            # Un relais se joint en direct : les réglages ci-dessus l'ont suivi.
+            self.adresse_cachee.setChecked(False)
+            if self.servir_relais.currentData() == "off":
+                self.servir_relais.setCurrentIndex(self.servir_relais.findData("contacts"))
+        if etat.get("carte"):
+            lignes.append("Sur chaque téléphone : Réglages → Relais → « Ajouter mon relais », "
+                          "puis scannez ce code. Le téléphone doit être un contact authentifié "
+                          "de ce PC.")
+        self.maison_rapport.setText("\n".join(l for l in lignes if l))
+        bon = etat.get("verdict") == "pret"
+        self.maison_rapport.setStyleSheet(f"color: {C['verified'] if bon else C['danger']};")
+        self._carte_relais = etat.get("carte")
+        self.maison_copier.setVisible(bool(self._carte_relais))
+        self.maison_qr.setVisible(False)
+        if self._carte_relais:
+            with contextlib.suppress(Exception):
+                self.maison_qr.setPixmap(_qr_pixmap("nkul-relais:" + self._carte_relais, 200))
+                self.maison_qr.setVisible(True)
+
+    def _copier_carte_relais(self) -> None:
+        from PyQt5.QtWidgets import QApplication
+        if getattr(self, "_carte_relais", None):
+            QApplication.clipboard().setText("nkul-relais:" + self._carte_relais)
+            self.maison_copier.setText("Carte copiée ✓")
 
     async def _tor_activer(self, passerelle) -> bool:
         """Active la passerelle à chaud, sans attendre un redémarrage."""
@@ -979,6 +1073,14 @@ class SettingsDialog(QDialog):
         elif not self.facteur.isChecked() and kernel.access.has_totp:
             kernel.access.disable_totp()
 
+        maison_avant = bool(config.get("relais.maison", False))
+        config.set("relais.maison", self.maison.isChecked())
+        config.set("relais.nom_public", self.nom_public.text().strip()[:80])
+        if self.maison.isChecked() != maison_avant and hasattr(kernel, "relais_maison"):
+            import asyncio
+            asyncio.ensure_future(kernel.relais_maison(actif=self.maison.isChecked()))
+        if self.maison.isChecked():
+            self.adresse_cachee.setChecked(False)          # un relais se joint en direct
         config.set("relais.adresse_cachee", self.adresse_cachee.isChecked())
         config.set("relais.serveurs", [l.strip() for l in self.serveurs_relais.toPlainText().splitlines()
                                        if "@" in l and len(l.split("@", 1)[0].strip()) == 64])
@@ -1452,3 +1554,21 @@ commandes, ou <code>/help /msg</code> pour le détail de l'une d'elles.</p>
 <p>Une commande mal orthographiée vous propose la plus proche. Aucune commande
 destructive ne s'exécute sans un <code>--confirm</code> explicite.</p>
 """
+
+
+def _qr_pixmap(texte: str, taille: int):
+    """Code QR net (plus proche voisin) d'un texte court : la carte relais."""
+    import io
+
+    import qrcode
+    from PyQt5.QtGui import QPixmap
+
+    code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=3)
+    code.add_data(texte)
+    code.make(fit=True)
+    code.box_size = max(4, taille // (code.modules_count + 6))
+    tampon = io.BytesIO()
+    code.make_image(fill_color="#14535E", back_color="#F7F9F6").save(tampon, format="PNG")
+    pixmap = QPixmap()
+    pixmap.loadFromData(tampon.getvalue(), "PNG")
+    return pixmap
