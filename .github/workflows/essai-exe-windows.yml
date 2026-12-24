@@ -1,0 +1,63 @@
+# Essai de démarrage RÉEL de l'exécutable Windows publié : NKUL.exe lancé
+# sans argument (interface graphique), comme le fait l'utilisateur. On relève
+# s'il tourne encore, ses fenêtres, ses journaux et une capture d'écran.
+name: Essai exe Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version publiée à essayer (ex. 17.18.0)"
+        required: true
+        default: "17.18.0"
+
+permissions:
+  contents: write
+
+jobs:
+  essai:
+    runs-on: windows-latest
+    steps:
+      - name: Téléchargement de la version publiée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ inputs.version }}"
+          gh release download "v$v" --repo $env:GITHUB_REPOSITORY --pattern "NKUL_v${v}_Windows.zip" --dir .
+          Expand-Archive "NKUL_v${v}_Windows.zip" -DestinationPath essai -Force
+          Get-ChildItem essai -Recurse -Depth 1 | Select-Object -First 15 | Format-Table Name, Length
+
+      - name: Lancement de l'interface graphique
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem essai -Recurse -Filter NKUL.exe | Select-Object -First 1).FullName
+          "Exécutable : $exe" | Tee-Object -FilePath exe-rapport.txt
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 40
+          $p.Refresh()
+          "Processus encore vivant : $(-not $p.HasExited)" | Tee-Object -FilePath exe-rapport.txt -Append
+          if ($p.HasExited) { "Code de sortie : $($p.ExitCode)" | Tee-Object -FilePath exe-rapport.txt -Append }
+          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object ProcessName, Id, MainWindowTitle |
+            Format-Table -AutoSize | Out-String | Tee-Object -FilePath exe-rapport.txt -Append
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $img.Save("$PWD\ecran-exe.png")
+          $d = Join-Path $env:LOCALAPPDATA "NKUL"
+          "--- Dossier de données : $d" | Tee-Object -FilePath exe-rapport.txt -Append
+          if (Test-Path $d) {
+            Get-ChildItem $d | Format-Table Name, Length | Out-String | Tee-Object -FilePath exe-rapport.txt -Append
+            Get-ChildItem $d -Filter *.log* | ForEach-Object {
+              "===== $($_.Name)" | Tee-Object -FilePath exe-rapport.txt -Append
+              Get-Content $_.FullName -Tail 80 | Tee-Object -FilePath exe-rapport.txt -Append
+            }
+          }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+
+      - name: Publication du rapport
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload android-essai exe-rapport.txt ecran-exe.png --clobber --repo $env:GITHUB_REPOSITORY
